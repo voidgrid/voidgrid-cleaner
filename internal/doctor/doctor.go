@@ -23,6 +23,7 @@ import (
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/arr"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/plex"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/seerr"
+	"github.com/voidgrid/voidgrid-cleaner/internal/clients/tdarr"
 	"github.com/voidgrid/voidgrid-cleaner/internal/storage"
 )
 
@@ -46,6 +47,9 @@ const (
 	KindWatchDrift      = "watch_drift"
 	KindNotManaged      = "not_managed"
 	KindNoRequester     = "no_requester"
+
+	KindTranscodeFailed   = "tdarr_transcode"
+	KindHealthCheckFailed = "tdarr_health_check"
 )
 
 // Labels names each kind, in the order the screen lists them.
@@ -64,6 +68,8 @@ var Labels = []struct{ Kind, Label string }{
 	{KindStaleRequest, "stale seerr request"},
 	{KindNoRequester, "movie or show with no requester"},
 	{KindMissing, "missing"},
+	{KindHealthCheckFailed, "tdarr health check failed"},
+	{KindTranscodeFailed, "tdarr transcode failed"},
 	{KindNaming, "naming"},
 	{KindStrayFile, "stray file"},
 	{KindEmptyFolder, "empty folder"},
@@ -150,6 +156,8 @@ type Doctor struct {
 	Seerr  SeerrAPI
 	// SeerrDB records the requests assign makes, in Seerr's database; nil means assign is off.
 	SeerrDB RequestRecorder
+	// Tdarr reports failed jobs; nil means it isn't set up.
+	Tdarr TdarrAPI
 	// FixWait is the gap between checks that Plex took a match.
 	FixWait time.Duration
 	// DryRun makes a stray file fix report instead of deleting.
@@ -366,6 +374,17 @@ func (d *Doctor) Run(ctx context.Context) bool {
 		tryFind(true, KindNoRequester, func() ([]storage.Finding, error) { return d.noRequester(ctx) })
 	} else {
 		save(true, KindNoRequester, func() []storage.Finding { return nil })
+	}
+	// Without Tdarr set up, old findings are resolved, as above.
+	for _, t := range []struct{ kind, job, severity string }{
+		{KindTranscodeFailed, tdarr.Transcode, check},
+		{KindHealthCheckFailed, tdarr.HealthCheck, problem},
+	} {
+		if d.Tdarr != nil {
+			tryFind(true, t.kind, func() ([]storage.Finding, error) { return d.tdarrFailures(ctx, t.job, t.severity) })
+		} else {
+			save(true, t.kind, func() []storage.Finding { return nil })
+		}
 	}
 	tryFind(true, KindWatchDrift, func() ([]storage.Finding, error) { return d.watchDrift(ctx) })
 	return true

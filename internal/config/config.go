@@ -34,6 +34,10 @@ type Config struct {
 	// SeerrDBPath is Seerr's own SQLite file, mounted here to record requests for
 	// items nobody requested; optional, assign is off without it.
 	SeerrDBPath string
+	// TdarrURL turns on the doctor's Tdarr sections; optional. The key is only
+	// for a Tdarr with authentication on.
+	TdarrURL    string
+	TdarrAPIKey string
 	// DiscordAdminChannel takes tech alerts; optional.
 	DiscordAdminChannel string
 	DeleteLive          bool
@@ -70,6 +74,7 @@ func Load() (Config, error) {
 		return c, fmt.Errorf("config: required but not set: %s", strings.Join(missing, ", "))
 	}
 	c.SeerrDBPath = os.Getenv("VGC_SEERR_DB")
+	c.TdarrURL, c.TdarrAPIKey = os.Getenv("VGC_TDARR_URL"), os.Getenv("VGC_TDARR_API_KEY")
 	c.DiscordBotToken, c.DiscordChannel = os.Getenv("VGC_DISCORD_BOT_TOKEN"), os.Getenv("VGC_DISCORD_CHANNEL")
 	key := os.Getenv("VGC_DISCORD_PUBLIC_KEY")
 	if c.DiscordBotToken == "" != (key == "") || key == "" != (c.DiscordChannel == "") {

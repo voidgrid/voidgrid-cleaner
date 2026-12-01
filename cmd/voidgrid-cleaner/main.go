@@ -20,6 +20,7 @@ import (
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/plex"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/seerr"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/tautulli"
+	"github.com/voidgrid/voidgrid-cleaner/internal/clients/tdarr"
 	"github.com/voidgrid/voidgrid-cleaner/internal/config"
 	"github.com/voidgrid/voidgrid-cleaner/internal/deleter"
 	"github.com/voidgrid/voidgrid-cleaner/internal/doctor"
@@ -146,6 +147,9 @@ func run() error {
 		Seerr:   sc,
 		FixWait: 3 * time.Second,
 		DryRun:  worker.DryRun,
+	}
+	if cfg.TdarrURL != "" {
+		checkup.Tdarr = &tdarr.Client{BaseURL: cfg.TdarrURL, APIKey: cfg.TdarrAPIKey, HTTP: slow}
 	}
 	if cfg.SeerrDBPath != "" {
 		sdb, err := seerr.OpenDB(cfg.SeerrDBPath)

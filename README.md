@@ -46,6 +46,8 @@ tags. `:beta` follows every tag, `:latest` only stable ones, and each tag
 | `VGC_DISCORD_PUBLIC_KEY` | for live deletion | | The Discord application's public key |
 | `VGC_DISCORD_CHANNEL` | for live deletion | | Channel ID for notifications |
 | `VGC_SEERR_DB` | no | | Turns on the doctor's "movie or show with no requester" section and its **assign** button. Set it to the path of Seerr's own SQLite file (`db.sqlite3`) **only if that file's folder is mounted into this container, writable**: shows are recorded straight into it. Unset, the section isn't there at all |
+| `VGC_TDARR_URL` | no | | Tdarr's web port, e.g. `http://tdarr:8265`. Turns on the doctor's Tdarr sections |
+| `VGC_TDARR_API_KEY` | no | | Tdarr API key (Tools → API keys), only if its authentication is on |
 | `VGC_DISCORD_ADMIN_CHANNEL` | no | | Channel ID for tech alerts: the admin digest, unlinked Add me notices and stuck downloads with their buttons |
 | `VGC_DELETE_LIVE` | no | `false` | `true` really deletes; anything else is a dry run |
 | `TZ` | no | `UTC` | Time zone for times on screen and the delete window, e.g. `Etc/UTC` |
@@ -202,6 +204,10 @@ deleted.
 It needs to see your media to check the disk; see [Mounts](#mounts). The doctor looks only inside paths you've ticked as
 managed and that are verified. A path a service uses and this app can't see is reported, and you can dismiss it if it isn't
 needed.
+
+With `VGC_TDARR_URL` set, the doctor also lists the files whose Tdarr transcode or health check failed, each with a short
+reason from the job report: the flow step, if there was one, and the error. These are reports only; fix or requeue them
+in Tdarr, and they leave the page once Tdarr no longer lists them.
 
 ### Downloads
 

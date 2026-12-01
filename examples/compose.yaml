@@ -18,6 +18,9 @@ services:
       VGC_SONARR_API_KEY: CHANGEME
       VGC_TAUTULLI_URL: http://tautulli:8181
       VGC_TAUTULLI_API_KEY: CHANGEME
+      # Failed transcodes and health checks on the doctor page:
+      # VGC_TDARR_URL: http://tdarr:8265
+      # VGC_TDARR_API_KEY: CHANGEME  # only if Tdarr's authentication is on
       # Deletion is a dry run until these are set:
       # VGC_DISCORD_BOT_TOKEN: CHANGEME
       # VGC_DISCORD_PUBLIC_KEY: CHANGEME
