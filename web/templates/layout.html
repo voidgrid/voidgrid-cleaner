@@ -13,15 +13,31 @@
         <span class="brand">voidgrid-cleaner &gt;_</span>
         {{if .User}}
         <nav>
-            <a href="/">status</a>
-            <a href="/library">library</a>
-            <a href="/ephemeral">ephemeral</a>
-            {{if .User.IsAdmin}}<a href="/libraries">libraries</a> <a href="/labels">labels</a> <a href="/collections">collections</a> <a href="/users">users{{if .User.UnlinkedDiscord}} ({{.User.UnlinkedDiscord}}){{end}}</a> <a href="/admin">admin{{if .User.PendingAsks}} ({{.User.PendingAsks}}){{end}}</a> <a href="/downloads">downloads</a> <a href="/doctor">doctor{{if .User.OpenFindings}} ({{.User.OpenFindings}}){{end}}</a> <a href="/sync">sync</a> <a href="/log">log</a> <a href="/settings">settings</a>{{end}}
+            <a href="/"{{if eq .Group "status"}} class="current"{{end}}>status</a>
+            <a href="/library"{{if eq .Group "library"}} class="current"{{end}}>library</a>
+            <a href="/ephemeral"{{if eq .Group "ephemeral"}} class="current"{{end}}>ephemeral</a>
+            {{if .User.IsAdmin}}<a href="/admin"{{if eq .Group "requests"}} class="current"{{end}}>requests{{if .User.PendingAsks}} ({{.User.PendingAsks}}){{end}}</a> <a href="/doctor"{{if eq .Group "doctor"}} class="current"{{end}}>doctor{{if .User.OpenFindings}} ({{.User.OpenFindings}}){{end}}</a> <a href="/settings"{{if eq .Group "settings"}} class="current"{{end}}>settings{{if .User.UnlinkedDiscord}} ({{.User.UnlinkedDiscord}}){{end}}</a>{{end}}
             <span class="muted">{{.User.Name}}{{if .User.IsAdmin}} (admin){{end}}</span>
             <form class="inline-form" method="post" action="/logout"><button type="submit">logout</button></form>
         </nav>
         {{end}}
     </header>
+    {{if and .User .User.IsAdmin}}
+    {{if eq .Group "library"}}<nav class="subnav" aria-label="library sections">
+        <a href="/library"{{if eq .Tab "library"}} class="current" aria-current="page"{{end}}>browse</a>
+        <a href="/labels"{{if eq .Tab "labels"}} class="current" aria-current="page"{{end}}>labels</a>
+        <a href="/collections"{{if eq .Tab "collections"}} class="current" aria-current="page"{{end}}>collections</a>
+    </nav>{{else if eq .Group "doctor"}}<nav class="subnav" aria-label="doctor sections">
+        <a href="/doctor"{{if eq .Tab "doctor"}} class="current" aria-current="page"{{end}}>findings</a>
+        <a href="/downloads"{{if eq .Tab "downloads"}} class="current" aria-current="page"{{end}}>downloads</a>
+        <a href="/sync"{{if eq .Tab "sync"}} class="current" aria-current="page"{{end}}>sync</a>
+        <a href="/log"{{if eq .Tab "log"}} class="current" aria-current="page"{{end}}>log</a>
+    </nav>{{else if eq .Group "settings"}}<nav class="subnav" aria-label="settings sections">
+        <a href="/settings"{{if eq .Tab "settings"}} class="current" aria-current="page"{{end}}>general</a>
+        <a href="/libraries"{{if eq .Tab "libraries"}} class="current" aria-current="page"{{end}}>libraries</a>
+        <a href="/users"{{if eq .Tab "users"}} class="current" aria-current="page"{{end}}>users{{if .User.UnlinkedDiscord}} ({{.User.UnlinkedDiscord}}){{end}}</a>
+    </nav>{{end}}
+    {{end}}
     <main>
         {{if .Error}}<div class="flash-error" role="alert">{{.Error}}</div>{{end}}
         {{template "content" .}}

@@ -23,7 +23,6 @@ import (
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/arr"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/plex"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/seerr"
-	"github.com/voidgrid/voidgrid-cleaner/internal/clients/tdarr"
 	"github.com/voidgrid/voidgrid-cleaner/internal/storage"
 )
 
@@ -168,6 +167,10 @@ type Doctor struct {
 	Now func() time.Time
 
 	mu sync.Mutex
+
+	// statusMu guards tdarrLast on its own: mu is held for a whole run.
+	statusMu  sync.Mutex
+	tdarrLast TdarrStatus
 }
 
 // arrState is what one of Radarr or Sonarr reported.
@@ -375,17 +378,7 @@ func (d *Doctor) Run(ctx context.Context) bool {
 	} else {
 		save(true, KindNoRequester, func() []storage.Finding { return nil })
 	}
-	// Without Tdarr set up, old findings are resolved, as above.
-	for _, t := range []struct{ kind, job, severity string }{
-		{KindTranscodeFailed, tdarr.Transcode, check},
-		{KindHealthCheckFailed, tdarr.HealthCheck, problem},
-	} {
-		if d.Tdarr != nil {
-			tryFind(true, t.kind, func() ([]storage.Finding, error) { return d.tdarrFailures(ctx, t.job, t.severity) })
-		} else {
-			save(true, t.kind, func() []storage.Finding { return nil })
-		}
-	}
+	d.checkTdarr(ctx, tryFind, save)
 	tryFind(true, KindWatchDrift, func() ([]storage.Finding, error) { return d.watchDrift(ctx) })
 	return true
 }

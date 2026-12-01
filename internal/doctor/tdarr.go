@@ -4,6 +4,7 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/tdarr"
 	"github.com/voidgrid/voidgrid-cleaner/internal/storage"
@@ -13,6 +14,56 @@ import (
 type TdarrAPI interface {
 	Failed(ctx context.Context, job string) ([]tdarr.File, error)
 	Report(ctx context.Context, footprintID, job string) (string, error)
+}
+
+// TdarrStatus is what the doctor page says about Tdarr, so an empty page can't
+// be mistaken for a check that's off or failing.
+type TdarrStatus struct {
+	Enabled          bool
+	Checked          int64 // unix seconds; 0 until a run since the app started
+	Transcodes       int   // files Tdarr listed, dismissed ones included
+	HealthChecks     int
+	TranscodeError   string
+	HealthCheckError string
+}
+
+// TdarrStatus says how the last run's Tdarr check went.
+func (d *Doctor) TdarrStatus() TdarrStatus {
+	d.statusMu.Lock()
+	defer d.statusMu.Unlock()
+	s := d.tdarrLast
+	s.Enabled = d.Tdarr != nil
+	return s
+}
+
+// checkTdarr runs both Tdarr checks. Without Tdarr set up, old findings are
+// resolved.
+func (d *Doctor) checkTdarr(ctx context.Context,
+	tryFind func(bool, string, func() ([]storage.Finding, error)),
+	save func(bool, string, func() []storage.Finding),
+) {
+	if d.Tdarr == nil {
+		save(true, KindTranscodeFailed, func() []storage.Finding { return nil })
+		save(true, KindHealthCheckFailed, func() []storage.Finding { return nil })
+		return
+	}
+	var s TdarrStatus
+	run := func(kind, job, severity string, count *int, failed *string) {
+		tryFind(true, kind, func() ([]storage.Finding, error) {
+			fs, err := d.tdarrFailures(ctx, job, severity)
+			*count = len(fs)
+			if err != nil {
+				*failed = err.Error()
+			}
+			return fs, err
+		})
+	}
+	run(KindTranscodeFailed, tdarr.Transcode, check, &s.Transcodes, &s.TranscodeError)
+	run(KindHealthCheckFailed, tdarr.HealthCheck, problem, &s.HealthChecks, &s.HealthCheckError)
+	s.Checked = time.Now().Unix()
+	d.statusMu.Lock()
+	d.tdarrLast = s
+	d.statusMu.Unlock()
 }
 
 // tdarrFailures lists the files whose job failed, each with why.

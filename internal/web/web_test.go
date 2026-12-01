@@ -1497,7 +1497,7 @@ func TestAdminSettlesRequests(t *testing.T) {
 	}
 	postForm(t, c, app.URL+"/login/local", url.Values{"email": {"admin@x"}, "password": {"pw"}})
 	b := body(t, get(t, c, app.URL+"/admin"))
-	if strings.Count(b, "conflict") < 2 || !strings.Contains(b, "admin (2)") {
+	if strings.Count(b, "conflict") < 2 || !strings.Contains(b, "requests (2)") {
 		t.Fatalf("%s", b)
 	}
 	reqs, _ := s.DB.PendingRequests(ctx)
@@ -1663,8 +1663,8 @@ func TestPathMappingAndMountsCard(t *testing.T) {
 	if err := s.DB.SaveFindings(ctx, doctor.KindPathNotMounted, []storage.Finding{{Subject: "/data/tv", Title: "/data/tv", Severity: "problem", Detail: "sonarr uses this path"}}); err != nil {
 		t.Fatal(err)
 	}
-	if b := body(t, get(t, c, app.URL+"/admin")); !strings.Contains(b, "<h2>mounts</h2>") || !strings.Contains(b, "/data/tv") {
-		t.Fatalf("no mounts card: %s", b)
+	if b := body(t, get(t, c, app.URL+"/settings")); !strings.Contains(b, "aren&#39;t mounted here") && !strings.Contains(b, "aren't mounted here") || !strings.Contains(b, "sonarr uses this path") {
+		t.Fatalf("no mounts warning: %s", b)
 	}
 	form := url.Values{"path": {"/data/media", "/data/tv"}, "local": {"/media/", "/data/tv"}}
 	if resp := postForm(t, c, app.URL+"/settings", form); resp.StatusCode != http.StatusSeeOther {

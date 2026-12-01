@@ -160,6 +160,7 @@ func run() error {
 		checkup.SeerrDB = sdb
 	}
 	s.Previews = checkup
+	s.Tdarr = checkup
 	s.Assigner = checkup
 	s.Downloads = checkup
 	s.Space = checkup

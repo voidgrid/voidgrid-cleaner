@@ -71,7 +71,7 @@ at those paths itself, mount them into the container:
   files and the like, and changes them only in paths you tick as managed.
 - **Every downloader's download folder, read-only, at the same path** the
   downloader and Radarr and Sonarr use, e.g. `/srv/torrents:/srv/torrents:ro`.
-  Their size is reported on the **admin** page and in the tech digest, next to
+  Their size is reported under **settings** and in the tech digest, next to
   the disk they're on, so you can see what seeding or a stuck import is using.
   A download folder on a disk with no library is reported on its own. Leave
   one out if you don't need it reported; dismiss its warning on the doctor page.
@@ -82,8 +82,7 @@ really exists there. An empty mountpoint fails that, so a missing mount never
 makes a library look empty. If you can't mount a path at the same place, put
 where it is mounted under **mounted here at**, e.g. `/data/media` mounted at
 `/media`; that covers everything under it, and saving starts a check. Paths
-that aren't mounted or aren't verified show as a warning on the **admin**
-page, linking to both.
+that aren't mounted or aren't verified show as a warning above that list.
 
 Radarr and Sonarr report free space themselves, so space-based deletion works
 on every disk without any of these mounts.
@@ -207,7 +206,8 @@ needed.
 
 With `VGC_TDARR_URL` set, the doctor also lists the files whose Tdarr transcode or health check failed, each with a short
 reason from the job report: the flow step, if there was one, and the error. These are reports only; fix or requeue them
-in Tdarr, and they leave the page once Tdarr no longer lists them.
+in Tdarr, and they leave the page once Tdarr no longer lists them. A line at the top of the page says whether the Tdarr
+check is off, what it last found, or why Tdarr couldn't be read.
 
 ### Downloads
 
@@ -319,13 +319,16 @@ Everything also works without JavaScript, as plain links and forms.
 Everyone else works on what they requested, from the item's card: **make ephemeral** applies at once, because
 anyone can add
 themselves to an ephemeral show, and only from no status, so it never overrides an admin. **ask to keep** and **ask to
-delete** wait on the **admin** page, where admins approve or deny them. Approving one settles the item: any
+delete** wait on the **requests** page, where admins approve or deny them. Approving one settles the item: any
 other ask on it is
 denied. Conflicting asks are marked. Space-based is for admins only. Admins can let a user skip approval; their asks then
 apply at once, unless someone else's ask on the same item is waiting.
 
-The admin page also shows each disk holding a library with its range and the download folders on it, the space-based items
-in the order they'd go, and a warning for paths that aren't mounted.
+The **settings** page also shows each disk holding a library with its range and the download folders on it, and the
+space-based items in the order they'd go. Admins choose who skips approval under **settings**, **users**.
+
+Admins' menu groups the rest: **library** holds labels and collections; **doctor** holds downloads, sync and the log;
+**settings** holds libraries and users.
 
 ### Who can sign in
 

@@ -46,4 +46,13 @@
     </tbody>
 </table>
 {{end}}
+<h2>skips approval</h2>
+<p class="muted">these users' keep and delete asks apply at once, unless someone else's ask on the same item is waiting.</p>
+<table>
+    <tbody>
+    {{range .Users}}{{if not .IsAdmin}}
+    <tr><td>{{.Name}}</td><td><form class="inline-form" method="post" action="/admin/users/{{.SeerrID}}/{{if .AutoApprove}}approval{{else}}auto{{end}}"><button type="submit">{{if .AutoApprove}}needs approval again{{else}}skip approval{{end}}</button></form>{{if .AutoApprove}} <span class="badge">skips approval</span>{{end}}</td></tr>
+    {{end}}{{end}}
+    </tbody>
+</table>
 {{end}}

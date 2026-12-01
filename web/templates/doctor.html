@@ -5,6 +5,11 @@
 {{with .Doctor}}
 <form class="inline-form" method="post" action="/doctor/check"><button type="submit">check now</button></form>
 <p class="muted">runs after each sync. {{if or .Dismissed .ShowFixes}}<a href="/doctor">show open</a>{{else}}{{if .DismissedCount}}<a href="/doctor?dismissed=1">show {{.DismissedCount}} dismissed</a>{{end}}{{if .Fixes}} <a href="/doctor?fixes=1">show {{len .Fixes}} fixes</a> (last 14 days){{end}}{{end}}</p>
+{{with .Tdarr}}
+<p class="muted">tdarr: {{if not .Enabled}}off, because <code>VGC_TDARR_URL</code> isn't set.{{else if not .Checked}}on, not checked since the app started.{{else}}checked {{when .Checked}}.
+{{if .TranscodeError}}<span class="flash-error">transcodes couldn't be read: {{.TranscodeError}}</span>{{else}}failed transcodes: {{.Transcodes}}.{{end}}
+{{if .HealthCheckError}}<span class="flash-error">health checks couldn't be read: {{.HealthCheckError}}</span>{{else}}failed health checks: {{.HealthChecks}}.{{end}}{{end}}</p>
+{{end}}
 {{if .ShowFixes}}
 <h2>fixes <span class="muted">(last 14 days)</span></h2>
 <table>

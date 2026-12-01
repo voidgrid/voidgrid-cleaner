@@ -75,6 +75,7 @@
       if (cards()) url.searchParams.set("limit", Math.max(cards().children.length, 1));
       const doc = await fetchPage(url);
       swap("header nav", doc);
+      swap("nav.subnav", doc);
       swap("#count", doc);
       // Ticked cards would lose their ticks, so the cards wait until the batch is acted on or cleared.
       if (ticked()) held = true;

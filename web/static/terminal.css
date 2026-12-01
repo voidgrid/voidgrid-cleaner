@@ -52,6 +52,19 @@ header.topbar nav a {
     margin-left: 1.5rem;
 }
 
+nav a.current {
+    font-weight: bold;
+}
+
+/* The second row: the pages grouped under one menu link. */
+nav.subnav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.5rem;
+    padding: 0.5rem 1.5rem;
+    border-bottom: 1px solid var(--border);
+}
+
 main {
     flex: 1;
     padding: 1.5rem;
@@ -82,7 +95,7 @@ th {
     color: var(--fg-bright);
 }
 
-/* A card on the admin page. */
+/* A boxed block on a page. */
 .card-panel {
     border: 1px solid var(--border);
     padding: 0 1rem 0.5rem;
@@ -114,6 +127,11 @@ th {
     header.topbar nav a {
         margin-left: 0;
         padding: 0.2rem 0;
+    }
+
+    nav.subnav {
+        gap: 0.4rem 1rem;
+        padding: 0.5rem 1rem;
     }
 
     footer {

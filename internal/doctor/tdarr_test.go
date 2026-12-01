@@ -54,8 +54,17 @@ func TestTdarrFindings(t *testing.T) {
 		tdarr.Transcode:   {{Path: "/m/a.mkv", Name: "a"}},
 		tdarr.HealthCheck: {{Path: "/m/b.mkv", Name: "b"}},
 	}}
+	if st := w.d.TdarrStatus(); st.Enabled {
+		t.Fatalf("status without Tdarr = %+v", st)
+	}
 	w.d.Tdarr = ft
+	if st := w.d.TdarrStatus(); !st.Enabled || st.Checked != 0 {
+		t.Fatalf("status before a run = %+v", st)
+	}
 	w.d.Run(ctx)
+	if st := w.d.TdarrStatus(); st.Checked == 0 || st.Transcodes != 1 || st.HealthChecks != 1 || st.TranscodeError != "" {
+		t.Fatalf("status = %+v", st)
+	}
 	got := w.open(t, KindTranscodeFailed)
 	if len(got) != 1 || got[0].Title != "a" || !strings.HasPrefix(got[0].Detail, "Fix: Audio Codec: ") {
 		t.Fatalf("transcode = %+v", got)
@@ -67,6 +76,9 @@ func TestTdarrFindings(t *testing.T) {
 	// An unreachable Tdarr keeps what was there.
 	ft.err = errors.New("down")
 	w.d.Run(ctx)
+	if st := w.d.TdarrStatus(); st.TranscodeError != "down" || st.HealthCheckError != "down" {
+		t.Fatalf("status in an outage = %+v", st)
+	}
 	if got = w.open(t, KindTranscodeFailed); len(got) != 1 {
 		t.Fatalf("after an outage = %+v", got)
 	}

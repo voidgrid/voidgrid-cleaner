@@ -50,7 +50,7 @@ type Server struct {
 	DiscordAdminChannel string
 	// Downloads reads the download queues.
 	Downloads DownloadLister
-	// Space reports disks and the space-based queue for the admin page.
+	// Space reports disks and the space-based queue for the settings page.
 	Space  SpaceReader
 	DB     *storage.DB
 	Seerr  *seerr.Client
@@ -62,6 +62,8 @@ type Server struct {
 	SyncNow func()
 	// DoctorNow starts a doctor run in the background.
 	DoctorNow func()
+	// Tdarr says how the doctor's Tdarr check went.
+	Tdarr TdarrReporter
 	// Previews says what doctor fixes would do.
 	Previews Previewer
 	// Assigner files requests for shows nobody requested.
@@ -78,36 +80,46 @@ type Server struct {
 }
 
 type page struct {
-	User      *storage.User
-	Error     string
-	Email     string
-	Sync      *syncPage
-	Library   *libraryPage
-	Libraries []storage.Section
-	Accounts  []storage.PlexAccount
-	Discord   []storage.DiscordUser
-	Users     []storage.User
-	Status    *statusPage
-	Settings  *settingsPage
-	Ephemeral []storage.EphemeralShow
-	Doctor    *doctorPage
-	Log       *logPage
-	Queue     []doctor.QueueRow
-	Admin     *adminPage
-	Episodes  *episodesPage
+	// Group and Tab say which menu link and second-row link are current; render sets them.
+	Group, Tab string
+	User       *storage.User
+	Error      string
+	Email      string
+	Sync       *syncPage
+	Library    *libraryPage
+	Libraries  []storage.Section
+	Accounts   []storage.PlexAccount
+	Discord    []storage.DiscordUser
+	Users      []storage.User
+	Status     *statusPage
+	Settings   *settingsPage
+	Ephemeral  []storage.EphemeralShow
+	Doctor     *doctorPage
+	Log        *logPage
+	Queue      []doctor.QueueRow
+	Admin      *adminPage
+	Episodes   *episodesPage
 	// LabelRows and CollectionRows are the labels and collections pages.
 	LabelRows      []storage.LabelRow
 	CollectionRows []storage.PlexCollection
 }
 
+// adminPage is the requests page.
 type adminPage struct {
-	Requests   []storage.ChangeRequest
-	Users      []storage.User
-	Disks      []doctor.Disk
-	SpaceQueue []storage.SpaceItem
-	SpaceError string
-	// Mounts are paths a service uses that aren't mounted here, or not where it says.
-	Mounts []storage.Finding
+	Requests []storage.ChangeRequest
+}
+
+// menu places each page: the menu link it sits under and, for a second-row
+// page, which link there. A page missing here highlights nothing.
+var menu = map[string]struct{ group, tab string }{
+	"home":      {group: "status"},
+	"ephemeral": {group: "ephemeral"},
+	"admin":     {group: "requests"},
+	"library":   {"library", "library"}, "episodes": {"library", "library"},
+	"labels": {"library", "labels"}, "collections": {"library", "collections"},
+	"doctor": {"doctor", "doctor"}, "doctor-preview": {"doctor", "doctor"},
+	"downloads": {"doctor", "downloads"}, "sync": {"doctor", "sync"}, "log": {"doctor", "log"},
+	"settings": {"settings", "settings"}, "libraries": {"settings", "libraries"}, "users": {"settings", "users"},
 }
 
 // SpaceReader reports disks and the space-based queue.
@@ -118,6 +130,11 @@ type SpaceReader interface {
 // Previewer builds fix previews.
 type Previewer interface {
 	Preview(context.Context, storage.Finding) (doctor.Preview, error)
+}
+
+// TdarrReporter says how the last Tdarr check went.
+type TdarrReporter interface {
+	TdarrStatus() doctor.TdarrStatus
 }
 
 // Assigner files and approves a request for a show nobody requested.
@@ -133,6 +150,7 @@ type doctorPage struct {
 	Fixes          []storage.FixJob
 	Previews       []doctor.Preview
 	Users          []storage.User // who a movie or show with no requester can be assigned to
+	Tdarr          *doctor.TdarrStatus
 }
 
 type findingGroup struct {
@@ -198,6 +216,12 @@ func parseDiskRanges(r *http.Request) ([]diskRange, map[string]*storage.SpaceRan
 }
 
 type settingsPage struct {
+	// Usage, SpaceQueue and Mounts are only shown, never saved.
+	Usage      []doctor.Disk
+	SpaceQueue []storage.SpaceItem
+	SpaceError string
+	// Mounts are paths a service uses that aren't mounted here, or not where it says.
+	Mounts        []storage.Finding
 	Window        storage.DeleteWindow
 	Zone          string
 	Disks         []diskRange
@@ -303,6 +327,7 @@ func render(w http.ResponseWriter, status int, name string, p page) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
+	p.Group, p.Tab = menu[name].group, menu[name].tab
 	if err := pages[name].ExecuteTemplate(w, "layout", p); err != nil {
 		log.Printf("web: render %s: %v", name, err)
 	}
@@ -861,6 +886,10 @@ func (s *Server) doctor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := &doctorPage{Dismissed: dismissed, DismissedCount: len(other), ShowFixes: showFixes, Fixes: fixes}
+	if s.Tdarr != nil {
+		st := s.Tdarr.TdarrStatus()
+		p.Tdarr = &st
+	}
 	if !showFixes {
 		if p.Users, err = s.DB.Users(r.Context()); err != nil {
 			log.Printf("web: users: %v", err)
@@ -1206,33 +1235,13 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r.Context())
-	p := &adminPage{}
-	var err error
-	if p.Requests, err = s.DB.PendingRequests(r.Context()); err == nil {
-		p.Users, err = s.DB.Users(r.Context())
-	}
+	reqs, err := s.DB.PendingRequests(r.Context())
 	if err != nil {
-		log.Printf("web: admin: %v", err)
+		log.Printf("web: requests: %v", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	if s.Space != nil {
-		if p.Disks, p.SpaceQueue, err = s.Space.Space(r.Context()); err != nil {
-			p.SpaceError = "Couldn't read disk space: " + err.Error()
-		}
-	}
-	open, err := s.DB.Findings(r.Context(), "open")
-	if err != nil {
-		log.Printf("web: admin findings: %v", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	for _, f := range open {
-		if f.Kind == doctor.KindPathNotMounted || f.Kind == doctor.KindPathNotVerified {
-			p.Mounts = append(p.Mounts, f)
-		}
-	}
-	render(w, http.StatusOK, "admin", page{User: &u, Admin: p})
+	render(w, http.StatusOK, "admin", page{User: &u, Admin: &adminPage{Requests: reqs}})
 }
 
 func (s *Server) decide(approve bool) http.HandlerFunc {
@@ -1265,12 +1274,7 @@ func (s *Server) renderAdminError(w http.ResponseWriter, r *http.Request, u stor
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	users, err := s.DB.Users(r.Context())
-	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	render(w, http.StatusOK, "admin", page{User: &u, Error: msg, Admin: &adminPage{Requests: reqs, Users: users}})
+	render(w, http.StatusOK, "admin", page{User: &u, Error: msg, Admin: &adminPage{Requests: reqs}})
 }
 
 func (s *Server) setAutoApprove(on bool) http.HandlerFunc {
@@ -1291,7 +1295,7 @@ func (s *Server) setAutoApprove(on bool) http.HandlerFunc {
 			return
 		}
 		s.DB.Audit(r.Context(), userFrom(r.Context()).Name, "skip approval", strconv.FormatInt(id, 10), strconv.FormatBool(on))
-		http.Redirect(w, r, "/admin", http.StatusSeeOther)
+		http.Redirect(w, r, "/users", http.StatusSeeOther)
 	}
 }
 
@@ -1571,6 +1575,24 @@ func (s *Server) WarmLoop(ctx context.Context, every time.Duration) {
 	}
 }
 
+// diskState adds what the settings page only shows: disk usage, the space-based
+// queue and the paths that aren't mounted.
+func (s *Server) diskState(ctx context.Context, p *settingsPage) error {
+	if s.Space != nil {
+		var err error
+		if p.Usage, p.SpaceQueue, err = s.Space.Space(ctx); err != nil {
+			p.SpaceError = "Couldn't read disk space: " + err.Error()
+		}
+	}
+	open, err := s.DB.Findings(ctx, "open")
+	for _, f := range open {
+		if f.Kind == doctor.KindPathNotMounted || f.Kind == doctor.KindPathNotVerified {
+			p.Mounts = append(p.Mounts, f)
+		}
+	}
+	return err
+}
+
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r.Context())
 	win, err := s.DB.DeleteWindow(r.Context())
@@ -1610,11 +1632,17 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	render(w, http.StatusOK, "settings", page{User: &u, Settings: &settingsPage{
+	p := &settingsPage{
 		LogLevel: level, DefaultLevel: storage.DefaultLogLevel, DigestTime: digestAt, DefaultDigest: storage.DefaultDigestTime,
 		Window: win, Zone: time.Now().Format("MST"), Disks: disks, DiskError: diskErr, DefaultSpace: storage.DefaultSpace,
 		DefaultWin: storage.DefaultWindow, AdminDiscord: admin, LogExpiry: strconv.Itoa(expiry), DefaultExpiry: storage.DefaultLogExpiry, Paths: paths, Saved: r.URL.Query().Get("saved") == "1",
-	}})
+	}
+	if err := s.diskState(r.Context(), p); err != nil {
+		log.Printf("web: settings findings: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	render(w, http.StatusOK, "settings", page{User: &u, Settings: p})
 }
 
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
@@ -1662,12 +1690,18 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 				paths[i].Local = l
 			}
 		}
-		// A 200: a typo here shouldn't count towards a proxy ban.
-		render(w, http.StatusOK, "settings", page{User: &u, Error: err.Error(), Settings: &settingsPage{
+		bad := &settingsPage{
 			LogLevel: levelForm, DefaultLevel: storage.DefaultLogLevel, DigestTime: digestForm, DefaultDigest: storage.DefaultDigestTime,
 			Window: win, Zone: time.Now().Format("MST"), Disks: diskRows, DefaultSpace: storage.DefaultSpace,
 			DefaultWin: storage.DefaultWindow, AdminDiscord: admin, LogExpiry: expiryForm, DefaultExpiry: storage.DefaultLogExpiry, Paths: paths,
-		}})
+		}
+		if perr := s.diskState(r.Context(), bad); perr != nil {
+			log.Printf("web: settings findings: %v", perr)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		// A 200: a typo here shouldn't count towards a proxy ban.
+		render(w, http.StatusOK, "settings", page{User: &u, Error: err.Error(), Settings: bad})
 		return
 	}
 	err = s.DB.SetDeleteWindow(r.Context(), win)
