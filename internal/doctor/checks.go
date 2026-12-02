@@ -453,10 +453,20 @@ func movieOut(m arr.Movie, now time.Time) bool {
 	return first.IsZero() || first.Before(now.Add(-settle))
 }
 
+// missing lists what has come out and has no file. Anything in a download queue
+// is on its way, so it isn't missing; a download that sticks is reported as
+// one.
 func (s *snapshot) missing() []storage.Finding {
 	var out []storage.Finding
+	movies, series, episodes := map[int64]bool{}, map[int64]bool{}, map[int64]bool{}
+	for _, q := range s.radarrQueue {
+		movies[q.MovieID] = true
+	}
+	for _, q := range s.sonarrQueue {
+		series[q.SeriesID], episodes[q.EpisodeID] = true, true
+	}
 	for _, m := range s.movies {
-		if m.HasFile || !m.IsAvailable || !movieOut(m, time.Now()) {
+		if movies[m.ID] || m.HasFile || !m.IsAvailable || !movieOut(m, time.Now()) {
 			continue
 		}
 		detail := "Released, monitored and has no file."
@@ -472,7 +482,7 @@ func (s *snapshot) missing() []storage.Finding {
 	// days is still on its way, and a series with nothing aired has nothing to get.
 	aired := map[int64][]arr.MissingEpisode{}
 	for _, e := range s.missingEpisodes {
-		if e.AirDateUtc.IsZero() || e.AirDateUtc.Before(time.Now().Add(-settle)) {
+		if !episodes[e.ID] && (e.AirDateUtc.IsZero() || e.AirDateUtc.Before(time.Now().Add(-settle))) {
 			aired[e.SeriesID] = append(aired[e.SeriesID], e)
 		}
 	}
@@ -480,7 +490,7 @@ func (s *snapshot) missing() []storage.Finding {
 	for _, sr := range s.series {
 		if sr.Statistics.EpisodeFileCount == 0 {
 			empty[sr.ID] = true
-			if len(aired[sr.ID]) == 0 {
+			if series[sr.ID] || len(aired[sr.ID]) == 0 {
 				continue
 			}
 			out = append(out, storage.Finding{

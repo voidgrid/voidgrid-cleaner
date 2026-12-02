@@ -9,6 +9,7 @@ package doctor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -211,6 +212,8 @@ type snapshot struct {
 	movies                     []arr.Movie
 	series                     []arr.Series
 	missingEpisodes            []arr.MissingEpisode
+	radarrQueue, sonarrQueue   []arr.QueueRecord
+	queuesOK                   bool
 	libraries                  []library
 	showPaths                  map[string]string // rating key to folder, for shows the IDs didn't match
 	paths                      []storage.LibraryPath
@@ -235,6 +238,15 @@ func (d *Doctor) read(ctx context.Context) snapshot {
 	}
 	if s.sonarrOK = err == nil; err != nil {
 		log.Printf("doctor: sonarr: %v", err)
+	}
+	// A queue that can't be read holds back only the missing check.
+	var rerr, serr error
+	s.radarrQueue, rerr = d.Radarr.Queue(ctx)
+	s.sonarrQueue, serr = d.Sonarr.Queue(ctx)
+	if err := errors.Join(rerr, serr); err != nil {
+		log.Printf("doctor: queues: %v", err)
+	} else {
+		s.queuesOK = true
 	}
 	if err := d.readPlex(ctx, &s); err != nil {
 		log.Printf("doctor: plex: %v", err)
@@ -369,7 +381,7 @@ func (d *Doctor) Run(ctx context.Context) bool {
 		return frozen(KindDuplicateSeason, fs), err
 	})
 	save(arrs, KindHealth, s.health)
-	save(arrs, KindMissing, s.missing)
+	save(arrs && s.queuesOK, KindMissing, s.missing)
 	save(all, KindSettings, s.settings)
 	tryFind(arrs, KindNaming, func() ([]storage.Finding, error) { return d.naming(ctx, &s) })
 	tryFind(all, KindStaleRequest, func() ([]storage.Finding, error) { return d.staleRequests(ctx, &s) })

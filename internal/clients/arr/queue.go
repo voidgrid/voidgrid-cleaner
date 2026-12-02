@@ -12,6 +12,9 @@ import (
 // record per episode, sharing a DownloadID.
 type QueueRecord struct {
 	ID                    int64   `json:"id"`
+	MovieID               int64   `json:"movieId"`  // Radarr
+	SeriesID              int64   `json:"seriesId"` // Sonarr
+	EpisodeID             int64   `json:"episodeId"`
 	DownloadID            string  `json:"downloadId"`
 	Title                 string  `json:"title"` // the release name
 	Status                string  `json:"status"`
