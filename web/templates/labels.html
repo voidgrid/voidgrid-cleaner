@@ -1,6 +1,6 @@
 {{define "content"}}
 <h1>labels</h1>
-<p class="muted">Plex labels in each library, and how many items carry each. Click a count to see those items in the library, where they can be ticked and changed. Plex keeps a label's name after its last item loses it, so a name with no items stays in this list: there is nothing left to remove from it.</p>
+<p class="muted">Plex labels in each library, and how many items carry each. Click a count to see those items in the library, where they can be ticked and changed. Plex keeps a label's name after its last item loses it, so a name with no items stays in this list: there is nothing left to remove from it. Renaming adds the new name to every item that has the old one and then takes the old one off; a name the library already has is merged into. The old name stays listed at 0.</p>
 {{if not .LabelRows}}
 <p class="muted">no labels yet. They're copied from Plex at each sync.</p>
 {{else}}
@@ -12,7 +12,9 @@
         <td>{{.SectionTitle}}</td>
         <td>{{.Title}}</td>
         <td>{{if .Items}}<a href="/library/{{.SectionKey}}?label={{.Title | urlquery}}">{{.Items}}</a>{{else}}<span class="muted">0, unused</span>{{end}}</td>
-        <td>{{if .Items}}<details class="confirm"><summary>remove from all</summary>
+        <td>{{if .Items}}<details class="confirm"><summary>rename</summary>
+            <form class="inline-form" method="post" action="/labels/rename"><input type="hidden" name="section" value="{{.SectionKey}}"><input type="hidden" name="label" value="{{.Title}}"><input type="text" name="name" value="{{.Title}}" maxlength="100" required aria-label="new name for {{.Title}}"> <button type="submit">rename on {{.Items}} item{{if ne .Items 1}}s{{end}}</button></form>
+        </details> <details class="confirm"><summary>remove from all</summary>
             <form class="inline-form" method="post" action="/labels/remove"><input type="hidden" name="section" value="{{.SectionKey}}"><input type="hidden" name="label" value="{{.Title}}"><button type="submit">remove {{.Title}} from {{.Items}} item{{if ne .Items 1}}s{{end}}</button></form>
         </details>{{end}}</td>
     </tr>

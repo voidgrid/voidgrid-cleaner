@@ -47,6 +47,14 @@ func (f *fakeTags) DeleteCollection(_ context.Context, ck string) error {
 	return nil
 }
 
+func (f *fakeTags) RenameCollection(_ context.Context, section, ck, title string) error {
+	f.calls = append(f.calls, fmt.Sprintf("collection %s in %s renamed %q", ck, section, title))
+	if title == "refused" {
+		return errors.New("plex said no")
+	}
+	return nil
+}
+
 func (f *fakeTags) CreateCollection(_ context.Context, section string, typ int, title, first string) (string, error) {
 	f.next++
 	f.calls = append(f.calls, fmt.Sprintf("create %q in %s type %d from %s", title, section, typ, first))
@@ -376,5 +384,109 @@ func TestCollectionsPage(t *testing.T) {
 	}
 	if resp := post("/collections/nope/delete", nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unknown: %d", resp.StatusCode)
+	}
+}
+
+func TestRenameCollection(t *testing.T) {
+	post, get, s, fake := tagApp(t)
+	ctx := context.Background()
+	// A smart collection can be renamed too; only its items can't be changed by hand.
+	for key, title := range map[string]string{"500": "Aliens, Revisited", "501": "Smart Two"} {
+		if resp := post("/collections/"+key+"/rename", url.Values{"title": {"  " + title + " "}}); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("rename %s: %d", key, resp.StatusCode)
+		}
+		if c, _, _ := s.DB.Collection(ctx, key); c.Title != title {
+			t.Fatalf("%s is %q", key, c.Title)
+		}
+	}
+	if !slices.Contains(fake.calls, `collection 500 in 1 renamed "Aliens, Revisited"`) {
+		t.Fatalf("calls %v", fake.calls)
+	}
+	if !strings.Contains(get("/collections"), "Aliens, Revisited") {
+		t.Fatal("the page still shows the old title")
+	}
+	// The same title asks nothing of Plex; a refusal leaves the stored title alone.
+	fake.calls = nil
+	post("/collections/500/rename", url.Values{"title": {"Aliens, Revisited"}})
+	if len(fake.calls) != 0 {
+		t.Fatalf("an unchanged title reached Plex: %v", fake.calls)
+	}
+	if resp := post("/collections/500/rename", url.Values{"title": {"refused"}}); resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("refused: %d", resp.StatusCode)
+	}
+	if c, _, _ := s.DB.Collection(ctx, "500"); c.Title != "Aliens, Revisited" {
+		t.Fatalf("a refused rename changed the title to %q", c.Title)
+	}
+	if resp := post("/collections/500/rename", url.Values{"title": {" "}}); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("empty: %d", resp.StatusCode)
+	}
+	if resp := post("/collections/nope/rename", url.Values{"title": {"x"}}); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown: %d", resp.StatusCode)
+	}
+}
+
+func TestRenameLabel(t *testing.T) {
+	post, get, s, fake := tagApp(t)
+	ctx := context.Background()
+	// Each item gets the new name before it loses the old one.
+	if resp := post("/labels/rename", url.Values{"section": {"1"}, "label": {"Momma"}, "name": {"Mom"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("rename: %d", resp.StatusCode)
+	}
+	want := []string{
+		"labels 1 type 1 item 10 +[Mom] -[]", "labels 1 type 1 item 10 +[] -[Momma]",
+		"labels 1 type 1 item 11 +[Mom] -[]", "labels 1 type 1 item 11 +[] -[Momma]",
+	}
+	if !reflect.DeepEqual(fake.calls, want) {
+		t.Fatalf("calls %v", fake.calls)
+	}
+	if got, _ := s.DB.ItemsWithLabel(ctx, "1", "Mom"); !reflect.DeepEqual(got, []string{"10", "11"}) {
+		t.Fatalf("new name on %v", got)
+	}
+	if got, _ := s.DB.ItemsWithLabel(ctx, "1", "Momma"); len(got) != 0 {
+		t.Fatalf("old name still on %v", got)
+	}
+	if !strings.Contains(get("/labels"), "Mom") {
+		t.Fatal("the page doesn't show the new label")
+	}
+
+	// A name the library has is merged into, in its own spelling.
+	fake.calls = nil
+	if resp := post("/labels/rename", url.Values{"section": {"1"}, "label": {"Mom"}, "name": {"WATCH-TOGETHER"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("merge: %d", resp.StatusCode)
+	}
+	if !slices.Contains(fake.calls, "labels 1 type 1 item 11 +[watch-together] -[]") {
+		t.Fatalf("calls %v", fake.calls)
+	}
+
+	// An item whose add fails keeps the old label, and the others still go.
+	fake.calls, fake.failOn = nil, "10"
+	resp := post("/labels/rename", url.Values{"section": {"1"}, "label": {"watch-together"}, "name": {"together"}})
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("partial: %d", resp.StatusCode)
+	}
+	if slices.Contains(fake.calls, "labels 1 type 1 item 10 +[] -[watch-together]") {
+		t.Fatalf("took the old label off an item that didn't get the new one: %v", fake.calls)
+	}
+	if got, _ := s.DB.ItemsWithLabel(ctx, "1", "watch-together"); !slices.Contains(got, "10") {
+		t.Fatalf("item 10 lost its label: %v", got)
+	}
+	fake.failOn = ""
+
+	// Case-only changes, commas, empty names and unused labels are refused before Plex hears.
+	fake.calls = nil
+	for name, v := range map[string]url.Values{
+		"case only": {"section": {"1"}, "label": {"together"}, "name": {"Together"}},
+		"comma":     {"section": {"1"}, "label": {"together"}, "name": {"a,b"}},
+		"empty":     {"section": {"1"}, "label": {"together"}, "name": {" "}},
+	} {
+		if resp := post("/labels/rename", v); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, resp.StatusCode)
+		}
+	}
+	if resp := post("/labels/rename", url.Values{"section": {"1"}, "label": {"Kometa"}, "name": {"x"}}); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("unused label: %d", resp.StatusCode)
+	}
+	if len(fake.calls) != 0 {
+		t.Fatalf("a refused rename reached Plex: %v", fake.calls)
 	}
 }

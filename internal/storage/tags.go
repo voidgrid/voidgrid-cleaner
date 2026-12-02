@@ -269,3 +269,9 @@ func (db *DB) DeleteCollection(ctx context.Context, key string) error {
 		return err
 	})
 }
+
+// RenameCollection records a collection's new title.
+func (db *DB) RenameCollection(ctx context.Context, key, title string) error {
+	_, err := db.ExecContext(ctx, `UPDATE plex_collections SET title = ? WHERE key = ?`, title, key)
+	return err
+}

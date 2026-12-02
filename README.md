@@ -124,9 +124,11 @@ Tick cards, then use the bar above them to add or remove a label, put the ticked
 collection or take them out, or put them in a new one; "tick all shown" ticks everything the
 current search and filters show, and labels and collections are filters too. An item's details
 list its labels and collections, each with a button to remove it, and a box to add a label. The
-**labels** page lists every label per library with how many items carry it and can remove one
-from all of them; the **collections** page lists every collection and can delete one, which
-removes only the collection: its movies and shows stay in the library.
+**labels** page lists every label per library with how many items carry it and can rename one or
+remove it from all of them; renaming adds the new name to each item before the old one comes off,
+and a name the library already has is merged into. The **collections** page lists every collection
+and can rename one (smart ones too) or delete one, which removes only the collection: its movies
+and shows stay in the library.
 
 Changes go to Plex first and are copied here after, and the sync re-reads them from Plex, so a
 change made in Plex shows up at the next sync. Plex keeps a label's name after its last item

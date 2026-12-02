@@ -16,8 +16,9 @@ import (
 
 // Media types the edit calls take.
 const (
-	TypeMovie = 1
-	TypeShow  = 2
+	TypeMovie      = 1
+	TypeShow       = 2
+	typeCollection = 18 // what Plex calls a collection when editing its fields
 )
 
 // Label is a label name Plex knows in a library. Plex keeps the name after the
@@ -204,4 +205,11 @@ func (s *Server) CreateCollection(ctx context.Context, sectionKey string, typ in
 		return "", fmt.Errorf("plex: the server didn't say which collection it made")
 	}
 	return r.MediaContainer.Metadata[0].RatingKey, nil
+}
+
+// RenameCollection gives a collection a new title. The title is locked, so a metadata refresh
+// doesn't put the old one back.
+func (s *Server) RenameCollection(ctx context.Context, sectionKey, collectionKey, title string) error {
+	return s.do(ctx, http.MethodPut, fmt.Sprintf("/library/sections/%s/all?type=%d&id=%s&title.value=%s&title.locked=1",
+		url.PathEscape(sectionKey), typeCollection, queryValue(collectionKey), queryValue(title)), nil)
 }

@@ -132,3 +132,14 @@ func TestCollections(t *testing.T) {
 		t.Fatalf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+func TestRenameCollection(t *testing.T) {
+	s, calls := fakeTags(t)
+	if err := s.RenameCollection(context.Background(), "1", "500", "Movie Night & Friends"); err != nil {
+		t.Fatal(err)
+	}
+	want := "PUT /library/sections/1/all?type=18&id=500&title.value=Movie%20Night%20%26%20Friends&title.locked=1"
+	if got := calls(); len(got) != 1 || got[0] != want {
+		t.Fatalf("got %v\nwant %s", got, want)
+	}
+}

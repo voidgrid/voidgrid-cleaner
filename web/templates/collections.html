@@ -13,7 +13,9 @@
         <td>{{.Title}}</td>
         <td>{{if eq .Subtype "episode"}}{{.ItemCount}}{{else}}<a href="/library/{{.SectionKey}}?collection={{.Key}}">{{.ItemCount}}</a>{{end}}</td>
         <td class="muted">{{if .Smart}}smart{{else if eq .Subtype "episode"}}episodes{{else}}{{.Subtype}}{{end}}</td>
-        <td><details class="confirm"><summary>delete</summary>
+        <td><details class="confirm"><summary>rename</summary>
+            <form class="inline-form" method="post" action="/collections/{{.Key}}/rename"><input type="text" name="title" value="{{.Title}}" maxlength="100" required aria-label="new title for {{.Title}}"> <button type="submit">rename</button></form>
+        </details> <details class="confirm"><summary>delete</summary>
             <form class="inline-form" method="post" action="/collections/{{.Key}}/delete"><button type="submit">delete {{.Title}}, keep its {{.ItemCount}} item{{if ne .ItemCount 1}}s{{end}}</button></form>
         </details></td>
     </tr>
