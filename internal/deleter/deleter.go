@@ -190,7 +190,10 @@ func (w *Worker) notify(ctx context.Context, window storage.DeleteWindow) error 
 		// <t:...> shows in each reader's own time zone.
 		text := fmt.Sprintf("**%s** will be deleted <t:%d:f> unless someone presses Keep.", d.Title, after.Unix())
 		batch := []storage.Deletion{d}
-		// Ephemeral episodes go out as one notice for the show, never one each.
+		// Ephemeral episodes are never posted: they trickle in as people watch,
+		// so a post each would flood the channel. They go on the clock and the
+		// daily digest names the show once.
+		quiet := false
 		if d.Kind == storage.KindEphemeral {
 			if shows[d.ParentKey] {
 				continue
@@ -199,12 +202,14 @@ func (w *Worker) notify(ctx context.Context, window storage.DeleteWindow) error 
 			if batch, err = w.DB.UnnotifiedEpisodes(ctx, d.ParentKey); err != nil {
 				return err
 			}
-			text = fmt.Sprintf("**%s**: watched episodes (%d) will be deleted <t:%d:f> unless someone presses Keep.", d.Title, len(batch), after.Unix())
+			quiet = true
 		}
 		if d.DryRun || w.DryRun {
 			text += " (dry run: nothing will really be deleted)"
 		}
-		if w.Notify == nil {
+		if quiet {
+			log.Printf("deleter: %s: %d watched episodes on the clock, left to the digest", d.Title, len(batch))
+		} else if w.Notify == nil {
 			log.Printf("deleter: dry run, no notifier: %s", text)
 		} else if err := w.Notify.Notify(ctx, text, d.ID); err != nil {
 			w.notifyAfter = w.Now().Add(notifyRetry)

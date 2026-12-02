@@ -264,9 +264,9 @@ Discord with an **Add me** button. Anyone can also add themselves on the
 Someone whose Discord account isn't linked to a Seerr user is added once an
 admin links them on the **users** page; the bot tags the user set on the
 **settings** page (default: the server owner) to say so. Discord and the status
-screen never list episodes: one notice names the show and how many are going, and Keep on it
-keeps those episodes while the show stays ephemeral. Only shows Sonarr manages lose episodes, and a
-show with nobody on it loses none.
+screen never list episodes, and Discord never posts them one by one: the daily digest names the show and
+how many are going, and Keep on the show's page keeps those episodes while it stays ephemeral. Only shows
+Sonarr manages lose episodes, and a show with nobody on it loses none.
 
 ### Deletion
 

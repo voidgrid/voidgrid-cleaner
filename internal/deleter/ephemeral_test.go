@@ -89,7 +89,7 @@ func TestEpisodeDeleteOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	runDue(w, now)
-	want := "notify|sonarr unmonitor episode 72|sonarr dequeue 5|sonarr delete file 82|plex refresh 2|plex trash 2"
+	want := "sonarr unmonitor episode 72|sonarr dequeue 5|sonarr delete file 82|plex refresh 2|plex trash 2"
 	if got := strings.Join(f.calls, "|"); got != want {
 		t.Fatalf("calls\n got %s\nwant %s", got, want)
 	}
@@ -105,7 +105,7 @@ func TestEpisodeOfShowNotInSonarrIsLeftAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	runDue(w, now)
-	if got := strings.Join(f.calls, "|"); got != "notify" {
+	if got := strings.Join(f.calls, "|"); got != "" {
 		t.Fatalf("calls: %s", got)
 	}
 	if d := recent(t, w); d.State != storage.DeletionFailed {
@@ -243,7 +243,7 @@ func TestUnlinkedAddMeAlertsThenAppliesOnLink(t *testing.T) {
 	}
 }
 
-func TestEphemeralNoticeIsOnePerShow(t *testing.T) {
+func TestEphemeralEpisodesAreNeverPosted(t *testing.T) {
 	w, f, _ := setup(t)
 	ctx := context.Background()
 	for i := range notifyBatch + 3 { // more than one notify batch
@@ -255,8 +255,8 @@ func TestEphemeralNoticeIsOnePerShow(t *testing.T) {
 	w.Tick(ctx)
 	w.notifyAfter = time.Time{}
 	w.Tick(ctx)
-	if len(f.posts) != 1 || !strings.Contains(f.posts[0], "**Show**: watched episodes (8)") || strings.Contains(f.posts[0], "S01") {
-		t.Fatalf("posts: %q", f.posts)
+	if len(f.posts) != 0 {
+		t.Fatalf("episodes were posted: %q", f.posts)
 	}
 	ds, _ := w.DB.ActiveDeletions(ctx, storage.User{IsAdmin: true})
 	if len(ds) != 8 {
