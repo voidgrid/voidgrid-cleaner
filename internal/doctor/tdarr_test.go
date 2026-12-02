@@ -5,8 +5,10 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/tdarr"
+	"github.com/voidgrid/voidgrid-cleaner/internal/storage"
 )
 
 // A cut-down report from a real flow that failed.
@@ -37,8 +39,32 @@ func TestTdarrReason(t *testing.T) {
 }
 
 type fakeTdarr struct {
-	failed map[string][]tdarr.File
-	err    error
+	failed   map[string][]tdarr.File
+	held     []tdarr.Held
+	err      error
+	reviewed []string
+	requeued []string
+	stuck    bool // an approval or requeue that Tdarr accepts and doesn't act on
+}
+
+func (f *fakeTdarr) Held(context.Context) ([]tdarr.Held, error) { return f.held, f.err }
+
+func (f *fakeTdarr) Review(_ context.Context, path string) error {
+	f.reviewed = append(f.reviewed, path)
+	if !f.stuck {
+		f.held = nil
+	}
+	return f.err
+}
+
+func (f *fakeTdarr) StillHeld(context.Context, string) (bool, error) { return len(f.held) > 0, f.err }
+
+func (f *fakeTdarr) Requeue(_ context.Context, job, path string) error {
+	f.requeued = append(f.requeued, job+" "+path)
+	if !f.stuck {
+		f.failed = map[string][]tdarr.File{}
+	}
+	return f.err
 }
 
 func (f *fakeTdarr) Failed(_ context.Context, job string) ([]tdarr.File, error) {
@@ -97,5 +123,73 @@ func TestTdarrFindings(t *testing.T) {
 	w.d.Run(ctx)
 	if got = w.open(t, KindTranscodeFailed); len(got) != 0 {
 		t.Fatalf("turned off = %+v", got)
+	}
+}
+
+func TestTdarrReviewAndRequeue(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	ft := &fakeTdarr{
+		failed: map[string][]tdarr.File{tdarr.Transcode: {{Path: "/m/a.mkv", Name: "a"}}},
+		held:   []tdarr.Held{{Path: "/m/c.mkv", Name: "c", OldMB: 7900, NewMB: 430}},
+	}
+	w.d.Tdarr, w.d.FixWait = ft, time.Millisecond
+	w.d.Run(ctx)
+	rev := w.open(t, KindTdarrReview)
+	if len(rev) != 1 || rev[0].Subject != "/m/c.mkv" || rev[0].Detail != "Waiting for review: 7.7 GB became 430 MB (5% of the original)." {
+		t.Fatalf("held = %+v", rev)
+	}
+	if st := w.d.TdarrStatus(); st.Held != 1 || st.HeldError != "" {
+		t.Fatalf("status = %+v", st)
+	}
+	if !Fixable(KindTdarrReview, "") || !Fixable(KindTranscodeFailed, "") || !Fixable(KindHealthCheckFailed, "") || NeedsChoice(KindTdarrReview) {
+		t.Fatal("tdarr findings should be fixable without a choice")
+	}
+	pv, err := w.d.Preview(ctx, rev[0])
+	if err != nil || !pv.CanFix || len(pv.Lines) != 2 {
+		t.Fatalf("preview = %+v, %v", pv, err)
+	}
+
+	// Approving proves the file left review.
+	if got, err := w.d.apply(ctx, rev[0], ""); err != nil || !strings.HasPrefix(got, "approved") || len(ft.reviewed) != 1 || ft.reviewed[0] != "/m/c.mkv" {
+		t.Fatalf("approve = %q, %v, %v", got, err, ft.reviewed)
+	}
+	w.d.Run(ctx)
+	if got := w.open(t, KindTdarrReview); len(got) != 0 {
+		t.Fatalf("after approving = %+v", got)
+	}
+
+	// Requeuing proves the file left the failed list.
+	fail := w.open(t, KindTranscodeFailed)
+	if len(fail) != 1 {
+		t.Fatalf("failed = %+v", fail)
+	}
+	job := storage.FixJob{FindingID: fail[0].ID, Title: fail[0].Title}
+	if state, detail := w.d.fixOutcome(ctx, job); state != "done" || len(ft.requeued) != 1 || ft.requeued[0] != "transcode /m/a.mkv" {
+		t.Fatalf("requeue = %s %s %v", state, detail, ft.requeued)
+	}
+
+	// Tdarr accepting a call and doing nothing is a failed fix, not a done one.
+	ft.stuck = true
+	ft.failed = map[string][]tdarr.File{tdarr.HealthCheck: {{Path: "/m/b.mkv", Name: "b"}}}
+	ft.held = []tdarr.Held{{Path: "/m/c.mkv", Name: "c"}}
+	w.d.Run(ctx)
+	for _, kind := range []string{KindHealthCheckFailed, KindTdarrReview} {
+		f := w.open(t, kind)
+		if len(f) != 1 {
+			t.Fatalf("%s = %+v", kind, f)
+		}
+		if _, err := w.d.apply(ctx, f[0], ""); err == nil {
+			t.Fatalf("%s: a stuck file counted as fixed", kind)
+		}
+	}
+	if ft.requeued[len(ft.requeued)-1] != "healthcheck /m/b.mkv" {
+		t.Fatalf("requeued = %v", ft.requeued)
+	}
+
+	// Without Tdarr there's nothing to fix with.
+	w.d.Tdarr = nil
+	if _, err := w.d.apply(ctx, rev[0], ""); err == nil {
+		t.Fatal("applied without Tdarr")
 	}
 }

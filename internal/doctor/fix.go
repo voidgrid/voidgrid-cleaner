@@ -68,7 +68,7 @@ const localPrefix = "plex:local:"
 // Fixable reports whether the doctor can fix a finding.
 func Fixable(kind, subject string) bool {
 	return kind == KindWrongMatch || kind == KindQuestionable || kind == KindUntracked || kind == KindNotAccepted ||
-		kind == KindMissing || kind == KindStuck || (kind == KindHealth && strings.HasPrefix(subject, removedPrefix)) || kind == KindReleaseTitle || kind == KindNaming ||
+		kind == KindMissing || kind == KindStuck || isTdarrKind(kind) || (kind == KindHealth && strings.HasPrefix(subject, removedPrefix)) || kind == KindReleaseTitle || kind == KindNaming ||
 		kind == KindStaleRequest || kind == KindEmptyFolder || kind == KindStrayFile || kind == KindDuplicateSeason ||
 		(kind == KindSettings && (strings.HasPrefix(subject, localPrefix) || subject == emptyFoldersSubject))
 }
@@ -109,6 +109,9 @@ func plexAgent(itemType string) string {
 // Preview builds a finding's preview. It reads from Plex and changes nothing.
 func (d *Doctor) Preview(ctx context.Context, f storage.Finding) (Preview, error) {
 	p := Preview{Finding: f}
+	if isTdarrKind(f.Kind) {
+		return p, d.previewTdarr(&p)
+	}
 	var data fixData
 	if err := json.Unmarshal([]byte(f.Data), &data); err != nil {
 		return p, err
@@ -203,6 +206,9 @@ const verifyTries = 10
 
 // apply runs one fix and proves it took. The returned text says what happened.
 func (d *Doctor) apply(ctx context.Context, f storage.Finding, choice string) (string, error) {
+	if isTdarrKind(f.Kind) {
+		return d.applyTdarr(ctx, f)
+	}
 	var data fixData
 	if err := json.Unmarshal([]byte(f.Data), &data); err != nil {
 		return "", err
@@ -319,6 +325,12 @@ func (d *Doctor) fixOutcome(ctx context.Context, job storage.FixJob) (state, det
 		return "failed", err.Error()
 	case !found || f.State != "open":
 		return "skipped", "the finding is no longer open"
+	case isTdarrKind(f.Kind): // these carry no fix data
+		detail, err = d.apply(ctx, f, job.Choice)
+		if err != nil {
+			return "failed", err.Error()
+		}
+		return "done", detail
 	}
 	var data fixData
 	if err := json.Unmarshal([]byte(f.Data), &data); err != nil {

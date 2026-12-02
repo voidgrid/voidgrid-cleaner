@@ -205,11 +205,17 @@ managed and that are verified. A path a service uses and this app can't see is r
 needed.
 
 With `VGC_TDARR_URL` set, the doctor also lists the files whose Tdarr transcode or health check failed, each with a short
-reason from the job report: the flow step, if there was one, and the error. These are reports only; fix or requeue them
-in Tdarr, and they leave the page once Tdarr no longer lists them. A line at the top of the page says whether the Tdarr
-check is off, what it last found, or why Tdarr couldn't be read.
+reason from the job report: the flow step, if there was one, and the error. Its fix is **requeue**: the file goes back in
+Tdarr's queue and runs again with your flows as they are now. If it fails again it comes back with the new reason, so fix
+the flow first. It also lists files a flow is holding for review (the Require Review step), with the size before and
+after; its fix is **approve**, the same as Reviewed in Tdarr, after which the flow carries on. Both fixes are checked
+against Tdarr afterwards. A line at the top of the page says whether the Tdarr check is off, what it last found, or why
+Tdarr couldn't be read.
 
 ### Downloads
+
+Anything in Radarr's or Sonarr's download queue isn't listed as missing, and neither is a show with no files while
+something of it is in the queue.
 
 The **downloads** page shows Radarr's and Sonarr's queues together, with each item's real reason when it's stuck. A stuck
 download appears on the doctor page with its fixes, and is posted once: straight away if Radarr or Sonarr

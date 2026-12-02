@@ -49,6 +49,7 @@ const (
 
 	KindTranscodeFailed   = "tdarr_transcode"
 	KindHealthCheckFailed = "tdarr_health_check"
+	KindTdarrReview       = "tdarr_review"
 )
 
 // Labels names each kind, in the order the screen lists them.
@@ -69,6 +70,7 @@ var Labels = []struct{ Kind, Label string }{
 	{KindMissing, "missing"},
 	{KindHealthCheckFailed, "tdarr health check failed"},
 	{KindTranscodeFailed, "tdarr transcode failed"},
+	{KindTdarrReview, "tdarr waiting for review"},
 	{KindNaming, "naming"},
 	{KindStrayFile, "stray file"},
 	{KindEmptyFolder, "empty folder"},

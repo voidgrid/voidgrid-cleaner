@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -14,6 +15,11 @@ import (
 type TdarrAPI interface {
 	Failed(ctx context.Context, job string) ([]tdarr.File, error)
 	Report(ctx context.Context, footprintID, job string) (string, error)
+	Held(ctx context.Context) ([]tdarr.Held, error)
+	// The fixes: approve a held file, put a failed one back in its queue.
+	Review(ctx context.Context, path string) error
+	StillHeld(ctx context.Context, path string) (bool, error)
+	Requeue(ctx context.Context, job, path string) error
 }
 
 // TdarrStatus is what the doctor page says about Tdarr, so an empty page can't
@@ -23,8 +29,10 @@ type TdarrStatus struct {
 	Checked          int64 // unix seconds; 0 until a run since the app started
 	Transcodes       int   // files Tdarr listed, dismissed ones included
 	HealthChecks     int
+	Held             int // files waiting for review
 	TranscodeError   string
 	HealthCheckError string
+	HeldError        string
 }
 
 // TdarrStatus says how the last run's Tdarr check went.
@@ -45,6 +53,7 @@ func (d *Doctor) checkTdarr(ctx context.Context,
 	if d.Tdarr == nil {
 		save(true, KindTranscodeFailed, func() []storage.Finding { return nil })
 		save(true, KindHealthCheckFailed, func() []storage.Finding { return nil })
+		save(true, KindTdarrReview, func() []storage.Finding { return nil })
 		return
 	}
 	var s TdarrStatus
@@ -60,6 +69,14 @@ func (d *Doctor) checkTdarr(ctx context.Context,
 	}
 	run(KindTranscodeFailed, tdarr.Transcode, check, &s.Transcodes, &s.TranscodeError)
 	run(KindHealthCheckFailed, tdarr.HealthCheck, problem, &s.HealthChecks, &s.HealthCheckError)
+	tryFind(true, KindTdarrReview, func() ([]storage.Finding, error) {
+		fs, err := d.tdarrHeld(ctx)
+		s.Held = len(fs)
+		if err != nil {
+			s.HeldError = err.Error()
+		}
+		return fs, err
+	})
 	s.Checked = time.Now().Unix()
 	d.statusMu.Lock()
 	d.tdarrLast = s
@@ -83,6 +100,31 @@ func (d *Doctor) tdarrFailures(ctx context.Context, job, severity string) ([]sto
 		out = append(out, storage.Finding{Subject: f.Path, Title: f.Name, Severity: severity, Detail: tdarrReason(report)})
 	}
 	return out, nil
+}
+
+// tdarrHeld lists the files whose flow waits for someone to look at the result.
+func (d *Doctor) tdarrHeld(ctx context.Context) ([]storage.Finding, error) {
+	held, err := d.Tdarr.Held(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]storage.Finding, 0, len(held))
+	for _, h := range held {
+		detail := "Waiting for review."
+		if h.OldMB > 0 && h.NewMB > 0 {
+			detail = fmt.Sprintf("Waiting for review: %s became %s (%.0f%% of the original).", sizeMB(h.OldMB), sizeMB(h.NewMB), 100*h.NewMB/h.OldMB)
+		}
+		out = append(out, storage.Finding{Subject: h.Path, Title: h.Name, Severity: check, Detail: detail})
+	}
+	return out, nil
+}
+
+// sizeMB writes a size Tdarr gives in megabytes.
+func sizeMB(mb float64) string {
+	if mb >= 1024 {
+		return fmt.Sprintf("%.1f GB", mb/1024)
+	}
+	return fmt.Sprintf("%.0f MB", mb)
 }
 
 var (

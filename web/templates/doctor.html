@@ -8,7 +8,8 @@
 {{with .Tdarr}}
 <p class="muted">tdarr: {{if not .Enabled}}off, because <code>VGC_TDARR_URL</code> isn't set.{{else if not .Checked}}on, not checked since the app started.{{else}}checked {{when .Checked}}.
 {{if .TranscodeError}}<span class="flash-error">transcodes couldn't be read: {{.TranscodeError}}</span>{{else}}failed transcodes: {{.Transcodes}}.{{end}}
-{{if .HealthCheckError}}<span class="flash-error">health checks couldn't be read: {{.HealthCheckError}}</span>{{else}}failed health checks: {{.HealthChecks}}.{{end}}{{end}}</p>
+{{if .HealthCheckError}}<span class="flash-error">health checks couldn't be read: {{.HealthCheckError}}</span>{{else}}failed health checks: {{.HealthChecks}}.{{end}}
+{{if .HeldError}}<span class="flash-error">files waiting for review couldn't be read: {{.HeldError}}</span>{{else}}waiting for review: {{.Held}}.{{end}}{{end}}</p>
 {{end}}
 {{if .ShowFixes}}
 <h2>fixes <span class="muted">(last 14 days)</span></h2>

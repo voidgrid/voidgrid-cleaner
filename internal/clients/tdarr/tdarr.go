@@ -1,9 +1,11 @@
-// Package tdarr reads failed files and their job reports from a Tdarr server
-// (API v2, checked against 3.10).
+// Package tdarr reads failed and held files and their job reports from a Tdarr
+// server, and requeues or approves them (API v2, checked against 3.10 and 3.11).
 package tdarr
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -93,4 +95,98 @@ func (c *Client) Report(ctx context.Context, footprintID, job string) (string, e
 	}
 	err := c.post(ctx, "read-job-file", map[string]any{"footprintId": footprintID, "jobId": jobID, "jobFileId": name}, &report)
 	return report.Text, err
+}
+
+// Held is a file whose flow is paused until someone reviews it.
+type Held struct {
+	Path, Name string
+	OldMB      float64 // the file as it was
+	NewMB      float64 // what the flow made of it
+}
+
+// reviewStatus is what Tdarr calls a staged file that waits for review.
+const reviewStatus = "requireReview"
+
+// staged reads Tdarr's staged files, each as Tdarr sent it: approving one hands
+// the whole row back.
+func (c *Client) staged(ctx context.Context) ([]json.RawMessage, error) {
+	var rows []json.RawMessage
+	err := c.post(ctx, "cruddb", map[string]any{"collection": "StagedJSONDB", "mode": "getAll"}, &rows)
+	return rows, err
+}
+
+type stagedRow struct {
+	ID       string `json:"_id"`
+	Status   string `json:"status"`
+	Original struct {
+		Name   string  `json:"fileNameWithoutExtension"`
+		SizeMB float64 `json:"file_size"`
+	} `json:"originalLibraryFile"`
+	Output struct {
+		SizeMB float64 `json:"file_size"`
+	} `json:"lastCompletedCacheFile"`
+}
+
+// Held lists the files waiting for review.
+func (c *Client) Held(ctx context.Context) ([]Held, error) {
+	rows, err := c.staged(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []Held
+	for _, raw := range rows {
+		var r stagedRow
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return nil, err
+		}
+		if r.Status == reviewStatus {
+			out = append(out, Held{Path: r.ID, Name: r.Original.Name, OldMB: r.Original.SizeMB, NewMB: r.Output.SizeMB})
+		}
+	}
+	return out, nil
+}
+
+// ErrNotHeld says a file isn't waiting for review any more.
+var ErrNotHeld = errors.New("tdarr: the file isn't waiting for review")
+
+// Review approves a held file, as the Reviewed button does: it sends Tdarr's
+// own row for the file back with the verdict "reviewed".
+func (c *Client) Review(ctx context.Context, path string) error {
+	rows, err := c.staged(ctx)
+	if err != nil {
+		return err
+	}
+	for _, raw := range rows {
+		var r stagedRow
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return err
+		}
+		if r.ID == path && r.Status == reviewStatus {
+			return c.post(ctx, "transcode-user-verdict", map[string]any{"obj": raw, "verdict": "reviewed"}, nil)
+		}
+	}
+	return ErrNotHeld
+}
+
+// StillHeld says whether a file is still waiting for review.
+func (c *Client) StillHeld(ctx context.Context, path string) (bool, error) {
+	held, err := c.Held(ctx)
+	for _, h := range held {
+		if h.Path == path {
+			return true, err
+		}
+	}
+	return false, err
+}
+
+// Requeue puts a failed file back in the queue of its job, so it runs again.
+func (c *Client) Requeue(ctx context.Context, job, path string) error {
+	field := "TranscodeDecisionMaker"
+	if job == HealthCheck {
+		field = "HealthCheck"
+	}
+	return c.post(ctx, "cruddb", map[string]any{
+		"collection": "FileJSONDB", "mode": "update", "docID": path,
+		"obj": map[string]any{field: "Queued"},
+	}, nil)
 }
