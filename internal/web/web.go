@@ -64,6 +64,8 @@ type Server struct {
 	DoctorNow func()
 	// Tdarr says how the doctor's Tdarr check went.
 	Tdarr TdarrReporter
+	// Prowlarr says how the doctor's Prowlarr check went.
+	Prowlarr ProwlarrReporter
 	// Previews says what doctor fixes would do.
 	Previews Previewer
 	// Assigner files requests for shows nobody requested.
@@ -137,6 +139,11 @@ type TdarrReporter interface {
 	TdarrStatus() doctor.TdarrStatus
 }
 
+// ProwlarrReporter says how the last Prowlarr check went.
+type ProwlarrReporter interface {
+	ProwlarrStatus() doctor.ProwlarrStatus
+}
+
 // Assigner files and approves a request for a show nobody requested.
 type Assigner interface {
 	AssignRequester(ctx context.Context, f storage.Finding, userID int64) error
@@ -151,6 +158,7 @@ type doctorPage struct {
 	Previews       []doctor.Preview
 	Users          []storage.User // who a movie or show with no requester can be assigned to
 	Tdarr          *doctor.TdarrStatus
+	Prowlarr       *doctor.ProwlarrStatus
 }
 
 type findingGroup struct {
@@ -891,6 +899,10 @@ func (s *Server) doctor(w http.ResponseWriter, r *http.Request) {
 	if s.Tdarr != nil {
 		st := s.Tdarr.TdarrStatus()
 		p.Tdarr = &st
+	}
+	if s.Prowlarr != nil {
+		st := s.Prowlarr.ProwlarrStatus()
+		p.Prowlarr = &st
 	}
 	if !showFixes {
 		if p.Users, err = s.DB.Users(r.Context()); err != nil {

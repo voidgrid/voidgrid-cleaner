@@ -18,6 +18,7 @@ import (
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/arr"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/discord"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/plex"
+	"github.com/voidgrid/voidgrid-cleaner/internal/clients/prowlarr"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/seerr"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/tautulli"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/tdarr"
@@ -151,6 +152,9 @@ func run() error {
 	if cfg.TdarrURL != "" {
 		checkup.Tdarr = &tdarr.Client{BaseURL: cfg.TdarrURL, APIKey: cfg.TdarrAPIKey, HTTP: slow}
 	}
+	if cfg.ProwlarrURL != "" {
+		checkup.Prowlarr = &prowlarr.Client{BaseURL: cfg.ProwlarrURL, APIKey: cfg.ProwlarrAPIKey, HTTP: slow}
+	}
 	if cfg.SeerrDBPath != "" {
 		sdb, err := seerr.OpenDB(cfg.SeerrDBPath)
 		if err != nil {
@@ -161,6 +165,7 @@ func run() error {
 	}
 	s.Previews = checkup
 	s.Tdarr = checkup
+	s.Prowlarr = checkup
 	s.Assigner = checkup
 	s.Downloads = checkup
 	s.Space = checkup

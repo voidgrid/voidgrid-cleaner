@@ -21,6 +21,9 @@ services:
       # Failed transcodes and health checks on the doctor page:
       # VGC_TDARR_URL: http://tdarr:8265
       # VGC_TDARR_API_KEY: CHANGEME  # only if Tdarr's authentication is on
+      # Switched-off indexers on the doctor page (both or neither):
+      # VGC_PROWLARR_URL: http://prowlarr:9696
+      # VGC_PROWLARR_API_KEY: CHANGEME
       # Deletion is a dry run until these are set:
       # VGC_DISCORD_BOT_TOKEN: CHANGEME
       # VGC_DISCORD_PUBLIC_KEY: CHANGEME

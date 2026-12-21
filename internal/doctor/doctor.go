@@ -51,11 +51,13 @@ const (
 	KindTranscodeFailed   = "tdarr_transcode"
 	KindHealthCheckFailed = "tdarr_health_check"
 	KindTdarrReview       = "tdarr_review"
+	KindIndexer           = "prowlarr_indexer"
 )
 
 // Labels names each kind, in the order the screen lists them.
 var Labels = []struct{ Kind, Label string }{
 	{KindStuck, "stuck download"},
+	{KindIndexer, "prowlarr indexer failing"},
 	{KindPathNotMounted, "path not mounted"},
 	{KindPathNotVerified, "path not verified"},
 	{KindPathMismatch, "path mismatch"},
@@ -160,6 +162,8 @@ type Doctor struct {
 	SeerrDB RequestRecorder
 	// Tdarr reports failed jobs; nil means it isn't set up.
 	Tdarr TdarrAPI
+	// Prowlarr reports failing indexers; nil means it isn't set up.
+	Prowlarr ProwlarrAPI
 	// FixWait is the gap between checks that Plex took a match.
 	FixWait time.Duration
 	// DryRun makes a stray file fix report instead of deleting.
@@ -172,8 +176,9 @@ type Doctor struct {
 	mu sync.Mutex
 
 	// statusMu guards tdarrLast on its own: mu is held for a whole run.
-	statusMu  sync.Mutex
-	tdarrLast TdarrStatus
+	statusMu     sync.Mutex
+	tdarrLast    TdarrStatus
+	prowlarrLast ProwlarrStatus
 }
 
 // arrState is what one of Radarr or Sonarr reported.
@@ -393,6 +398,7 @@ func (d *Doctor) Run(ctx context.Context) bool {
 		save(true, KindNoRequester, func() []storage.Finding { return nil })
 	}
 	d.checkTdarr(ctx, tryFind, save)
+	d.checkProwlarr(ctx, tryFind, save)
 	tryFind(true, KindWatchDrift, func() ([]storage.Finding, error) { return d.watchDrift(ctx) })
 	return true
 }

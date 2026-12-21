@@ -62,3 +62,23 @@ func TestAdminChannelIsOptional(t *testing.T) {
 		t.Fatal(c.DiscordAdminChannel, err)
 	}
 }
+
+func TestProwlarrIsOptionalButPaired(t *testing.T) {
+	setRequired(t)
+	setDiscord(t)
+	if c, err := Load(); err != nil || c.ProwlarrURL != "" {
+		t.Fatalf("unset: %q %v", c.ProwlarrURL, err)
+	}
+	t.Setenv("VGC_PROWLARR_URL", "http://prowlarr:9696")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "go together") {
+		t.Fatalf("a URL without a key: %v", err)
+	}
+	t.Setenv("VGC_PROWLARR_API_KEY", "k")
+	if c, err := Load(); err != nil || c.ProwlarrURL != "http://prowlarr:9696" || c.ProwlarrAPIKey != "k" {
+		t.Fatalf("both: %+v %v", c, err)
+	}
+	t.Setenv("VGC_PROWLARR_URL", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("a key without a URL was accepted")
+	}
+}

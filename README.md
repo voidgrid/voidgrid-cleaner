@@ -48,6 +48,8 @@ tags. `:beta` follows every tag, `:latest` only stable ones, and each tag
 | `VGC_SEERR_DB` | no | | Turns on the doctor's "movie or show with no requester" section and its **assign** button. Set it to the path of Seerr's own SQLite file (`db.sqlite3`) **only if that file's folder is mounted into this container, writable**: shows are recorded straight into it. Unset, the section isn't there at all |
 | `VGC_TDARR_URL` | no | | Tdarr's web port, e.g. `http://tdarr:8265`. Turns on the doctor's Tdarr sections |
 | `VGC_TDARR_API_KEY` | no | | Tdarr API key (Tools → API keys), only if its authentication is on |
+| `VGC_PROWLARR_URL` | no | | Prowlarr's web port, e.g. `http://prowlarr:9696`. Turns on the doctor's switched-off indexers section; needs `VGC_PROWLARR_API_KEY` too |
+| `VGC_PROWLARR_API_KEY` | no | | Prowlarr's API key (Settings → General), read-only use |
 | `VGC_DISCORD_ADMIN_CHANNEL` | no | | Channel ID for tech alerts: the admin digest, unlinked Add me notices and stuck downloads with their buttons |
 | `VGC_DELETE_LIVE` | no | `false` | `true` really deletes; anything else is a dry run |
 | `TZ` | no | `UTC` | Time zone for times on screen and the delete window, e.g. `Etc/UTC` |
@@ -213,6 +215,11 @@ the flow first. It also lists files a flow is holding for review (the Require Re
 after; its fix is **approve**, the same as Reviewed in Tdarr, after which the flow carries on. Both fixes are checked
 against Tdarr afterwards. A line at the top of the page says whether the Tdarr check is off, what it last found, or why
 Tdarr couldn't be read.
+
+With `VGC_PROWLARR_URL` and `VGC_PROWLARR_API_KEY` set, the doctor lists each indexer Prowlarr has switched off
+after failures, with the time it comes back. A finding goes once Prowlarr stops reporting the indexer, and an indexer
+you disabled yourself isn't listed. This only reads from Prowlarr. A line at the top of the page says whether the
+Prowlarr check is off, what it last found, or why Prowlarr couldn't be read.
 
 ### Downloads
 

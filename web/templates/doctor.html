@@ -11,6 +11,10 @@
 {{if .HealthCheckError}}<span class="flash-error">health checks couldn't be read: {{.HealthCheckError}}</span>{{else}}failed health checks: {{.HealthChecks}}.{{end}}
 {{if .HeldError}}<span class="flash-error">files waiting for review couldn't be read: {{.HeldError}}</span>{{else}}waiting for review: {{.Held}}.{{end}}{{end}}</p>
 {{end}}
+{{with .Prowlarr}}
+<p class="muted">prowlarr: {{if not .Enabled}}off, because <code>VGC_PROWLARR_URL</code> isn't set.{{else if not .Checked}}on, not checked since the app started.{{else}}checked {{when .Checked}}.
+{{if .Error}}<span class="flash-error">indexers couldn't be read: {{.Error}}</span>{{else}}failing indexers: {{.Failing}}.{{end}}{{end}}</p>
+{{end}}
 {{if .ShowFixes}}
 <h2>fixes <span class="muted">(last 14 days)</span></h2>
 <table>

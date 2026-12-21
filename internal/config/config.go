@@ -38,6 +38,9 @@ type Config struct {
 	// for a Tdarr with authentication on.
 	TdarrURL    string
 	TdarrAPIKey string
+	// ProwlarrURL and ProwlarrAPIKey turn on the doctor's indexer check; optional, but together.
+	ProwlarrURL    string
+	ProwlarrAPIKey string
 	// DiscordAdminChannel takes tech alerts; optional.
 	DiscordAdminChannel string
 	DeleteLive          bool
@@ -75,6 +78,10 @@ func Load() (Config, error) {
 	}
 	c.SeerrDBPath = os.Getenv("VGC_SEERR_DB")
 	c.TdarrURL, c.TdarrAPIKey = os.Getenv("VGC_TDARR_URL"), os.Getenv("VGC_TDARR_API_KEY")
+	c.ProwlarrURL, c.ProwlarrAPIKey = os.Getenv("VGC_PROWLARR_URL"), os.Getenv("VGC_PROWLARR_API_KEY")
+	if c.ProwlarrURL == "" != (c.ProwlarrAPIKey == "") {
+		return c, errors.New("config: VGC_PROWLARR_URL and VGC_PROWLARR_API_KEY go together")
+	}
 	c.DiscordBotToken, c.DiscordChannel = os.Getenv("VGC_DISCORD_BOT_TOKEN"), os.Getenv("VGC_DISCORD_CHANNEL")
 	key := os.Getenv("VGC_DISCORD_PUBLIC_KEY")
 	if c.DiscordBotToken == "" != (key == "") || key == "" != (c.DiscordChannel == "") {
