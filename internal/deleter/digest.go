@@ -40,7 +40,7 @@ func (w *Worker) digest(ctx context.Context) error {
 	main := mainDigest(data)
 	admin := w.adminDigest(ctx, data)
 	if main != "" {
-		if err := w.Notify.Post(ctx, false, main); err != nil {
+		if err := w.Notify.Post(ctx, w.AdminChannel, main); err != nil {
 			w.notifyAfter = now.Add(notifyRetry)
 			return err
 		}
@@ -75,8 +75,8 @@ func section(b *strings.Builder, heading string, lines []string) {
 
 func gigabytes(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/1e9) }
 
-// mainDigest is for everyone in the channel: only what's about to go, since
-// that's the one thing anyone can still act on. What went and what's waiting
+// mainDigest is only what's about to go, since that's the one thing anyone can
+// still act on. It goes to the admin channel if one is set, else the main one. What went and what's waiting
 // are on the status page. No mentions, no buttons, never episodes by name.
 func mainDigest(d storage.Digest) string {
 	var soon []string

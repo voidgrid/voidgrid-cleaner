@@ -688,7 +688,7 @@ func TestDigestPostsOnceADayAfterItsTime(t *testing.T) {
 	*now = now.Add(31 * time.Minute)
 	w.Tick(ctx)
 	w.Tick(ctx)
-	if len(f.digests) != 1 || !strings.Contains(f.digests[0], "false:") || !strings.Contains(f.digests[0], "Managed") {
+	if len(f.digests) != 1 || !strings.HasPrefix(f.digests[0], "true:") || !strings.Contains(f.digests[0], "Managed") {
 		t.Fatalf("%q", f.digests)
 	}
 	if strings.Contains(f.digests[0], "@") {

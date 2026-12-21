@@ -50,7 +50,7 @@ tags. `:beta` follows every tag, `:latest` only stable ones, and each tag
 | `VGC_TDARR_API_KEY` | no | | Tdarr API key (Tools → API keys), only if its authentication is on |
 | `VGC_PROWLARR_URL` | no | | Prowlarr's web port, e.g. `http://prowlarr:9696`. Turns on the doctor's switched-off indexers section; needs `VGC_PROWLARR_API_KEY` too |
 | `VGC_PROWLARR_API_KEY` | no | | Prowlarr's API key (Settings → General), read-only use |
-| `VGC_DISCORD_ADMIN_CHANNEL` | no | | Channel ID for tech alerts: the admin digest, unlinked Add me notices and stuck downloads with their buttons |
+| `VGC_DISCORD_ADMIN_CHANNEL` | no | | Channel ID for tech alerts: both daily digest posts, unlinked Add me notices and stuck downloads with their buttons |
 | `VGC_DELETE_LIVE` | no | `false` | `true` really deletes; anything else is a dry run |
 | `TZ` | no | `UTC` | Time zone for times on screen and the delete window, e.g. `Etc/UTC` |
 | `VGC_LISTEN_ADDR` | no | `0.0.0.0:8790` | Address the app listens on |
@@ -254,11 +254,12 @@ don't count. Plex's own watched marks aren't changed.
 
 ### Daily digest
 
-Once a day, at the time on the **settings** page (default 05:30), the bot posts what's going in the next day, the one thing
-anyone can still act on. It names shows, never episodes, tags nobody and has no buttons. What was deleted and which ephemeral
-shows are waiting on someone are on the **status** page instead. With `VGC_DISCORD_ADMIN_CHANNEL` set, a
-second post there covers failed or held deletions, sync errors, new doctor
-findings, unlinked users and disk levels. Days with nothing to say post nothing.
+Once a day, at the time on the **settings** page (default 05:30), the bot posts what's going in the next day, the one
+thing anyone can still act on. It goes to `VGC_DISCORD_ADMIN_CHANNEL`, or the main channel if that isn't set. It names
+shows, never episodes, tags nobody and has no buttons. What was deleted and which ephemeral shows are waiting on
+someone are on the **status** page instead. With `VGC_DISCORD_ADMIN_CHANNEL` set, a second post in that channel covers
+failed or held deletions, sync errors, new doctor findings, unlinked users and disk levels. Days with nothing to say
+post nothing.
 
 ### Ephemeral shows
 
