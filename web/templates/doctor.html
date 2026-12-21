@@ -33,7 +33,7 @@
 {{range .Groups}}
 <section>
 <h2>{{.Label}} <span class="muted">({{len .Findings}})</span></h2>
-{{if and (not $.Doctor.Dismissed) (ne .Kind "no_requester")}}<p class="actions">{{if and (ne .Kind "download_manual") (ne .Kind "download_likely_leftover")}}<button type="button" data-tick-all>tick all</button>{{end}}
+{{if and (not $.Doctor.Dismissed) (ne .Kind "no_requester")}}<p class="actions"><button type="button" data-tick-all>tick all</button>
 {{if .Fixable}}<button type="submit" form="fix">preview ticked fixes</button>{{end}}
 <button type="submit" form="fix" formmethod="post" formaction="/doctor/dismiss">dismiss ticked</button></p>{{end}}
 <table>
