@@ -52,6 +52,10 @@ const (
 	KindHealthCheckFailed = "tdarr_health_check"
 	KindTdarrReview       = "tdarr_review"
 	KindIndexer           = "prowlarr_indexer"
+
+	KindLeftover       = "download_leftover"
+	KindLikelyLeftover = "download_likely_leftover"
+	KindManualDownload = "download_manual"
 )
 
 // Labels names each kind, in the order the screen lists them.
@@ -80,6 +84,9 @@ var Labels = []struct{ Kind, Label string }{
 	{KindDuplicateSeason, "duplicate season folder"},
 	{KindSettings, "settings"},
 	{KindWatchDrift, "plex and tautulli disagree"},
+	{KindLeftover, "download leftover"},
+	{KindLikelyLeftover, "likely download leftover"},
+	{KindManualDownload, "manual download"},
 }
 
 const (
@@ -98,6 +105,8 @@ type (
 		Queue(context.Context) ([]arr.QueueRecord, error)
 		RemoveQueue(ctx context.Context, ids []int64, blocklist, skipRedownload bool) error
 		DownloadImports(context.Context, string) ([]arr.DownloadFile, error)
+		HistorySince(context.Context, time.Time) ([]arr.HistoryRecord, error)
+		DownloadCategories(context.Context) ([]string, error)
 		commander
 	}
 	RadarrAPI interface {
@@ -125,6 +134,7 @@ type (
 		OneSeries(context.Context, int64) (arr.Series, error)
 		UnmonitorSeries(context.Context, int64) error
 		UnmonitorEpisodes(context.Context, []int64) error
+		Episodes(context.Context, int64) ([]arr.Episode, error)
 		RemoveSeries(context.Context, int64) error
 		RemoveSeriesAndFiles(context.Context, int64) error
 		LookupSeries(context.Context, string) ([]map[string]any, error)
@@ -164,6 +174,10 @@ type Doctor struct {
 	Tdarr TdarrAPI
 	// Prowlarr reports failing indexers; nil means it isn't set up.
 	Prowlarr ProwlarrAPI
+	// Torrents, Usenet and Sab are the download cleanup; nil means that client isn't set up.
+	Torrents TorrentAPI
+	Usenet   UsenetAPI
+	Sab      SabFolder
 	// FixWait is the gap between checks that Plex took a match.
 	FixWait time.Duration
 	// DryRun makes a stray file fix report instead of deleting.
@@ -179,6 +193,8 @@ type Doctor struct {
 	statusMu     sync.Mutex
 	tdarrLast    TdarrStatus
 	prowlarrLast ProwlarrStatus
+	cleanupLast  CleanupStatus
+	grabsSince   time.Time // where the next history read starts
 }
 
 // arrState is what one of Radarr or Sonarr reported.
@@ -399,6 +415,7 @@ func (d *Doctor) Run(ctx context.Context) bool {
 	}
 	d.checkTdarr(ctx, tryFind, save)
 	d.checkProwlarr(ctx, tryFind, save)
+	d.checkDownloads(ctx, tryFind, save)
 	tryFind(true, KindWatchDrift, func() ([]storage.Finding, error) { return d.watchDrift(ctx) })
 	return true
 }

@@ -34,6 +34,8 @@ type fakeArr struct {
 	queueErr      error
 	removed       []string
 	clearOnRemove bool
+	history       []arr.HistoryRecord
+	categories    []string
 	imports       []arr.DownloadFile
 }
 
@@ -49,7 +51,12 @@ func (f *fakeArr) MediaManagement(context.Context) (arr.MediaManagement, error) 
 	return f.state.settings, nil
 }
 
-func (f *fakeArr) Queue(context.Context) ([]arr.QueueRecord, error) { return f.queue, f.queueErr }
+func (f *fakeArr) HistorySince(context.Context, time.Time) ([]arr.HistoryRecord, error) {
+	return f.history, nil
+}
+func (f *fakeArr) DownloadCategories(context.Context) ([]string, error) { return f.categories, nil }
+func (f *fakeArr) Queue(context.Context) ([]arr.QueueRecord, error)     { return f.queue, f.queueErr }
+
 func (f *fakeArr) RemoveQueue(_ context.Context, ids []int64, blocklist, skip bool) error {
 	f.removed = append(f.removed, fmt.Sprintf("%v blocklist=%v skip=%v", ids, blocklist, skip))
 	if f.clearOnRemove {
@@ -160,7 +167,11 @@ type fakeSonarr struct {
 	episodes  []arr.MissingEpisode
 	fileCount int
 	calls     []string
+
+	eps []arr.Episode
 }
+
+func (f *fakeSonarr) Episodes(context.Context, int64) ([]arr.Episode, error) { return f.eps, nil }
 
 func (f *fakeSonarr) Series(context.Context) ([]arr.Series, error) { return f.series, nil }
 func (f *fakeSonarr) RenamePreview(context.Context, int64) ([]arr.Rename, error) {

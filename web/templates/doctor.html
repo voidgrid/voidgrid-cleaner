@@ -15,6 +15,10 @@
 <p class="muted">prowlarr: {{if not .Enabled}}off, because <code>VGC_PROWLARR_URL</code> isn't set.{{else if not .Checked}}on, not checked since the app started.{{else}}checked {{when .Checked}}.
 {{if .Error}}<span class="flash-error">indexers couldn't be read: {{.Error}}</span>{{else}}failing indexers: {{.Failing}}.{{end}}{{end}}</p>
 {{end}}
+{{with .Cleanup}}
+<p class="muted">download cleanup: {{if not .Enabled}}off, because neither <code>VGC_QBITTORRENT_URL</code> nor <code>VGC_SABNZBD_URL</code> is set.{{else if not .Checked}}on, not checked since the app started.{{else}}checked {{when .Checked}}.
+{{if .Error}}<span class="flash-error">downloads couldn't be read: {{.Error}}</span>{{else}}listed: {{.Found}}.{{end}}{{end}}</p>
+{{end}}
 {{if .ShowFixes}}
 <h2>fixes <span class="muted">(last 14 days)</span></h2>
 <table>
@@ -29,7 +33,7 @@
 {{range .Groups}}
 <section>
 <h2>{{.Label}} <span class="muted">({{len .Findings}})</span></h2>
-{{if and (not $.Doctor.Dismissed) (ne .Kind "no_requester")}}<p class="actions"><button type="button" data-tick-all>tick all</button>
+{{if and (not $.Doctor.Dismissed) (ne .Kind "no_requester")}}<p class="actions">{{if and (ne .Kind "download_manual") (ne .Kind "download_likely_leftover")}}<button type="button" data-tick-all>tick all</button>{{end}}
 {{if .Fixable}}<button type="submit" form="fix">preview ticked fixes</button>{{end}}
 <button type="submit" form="fix" formmethod="post" formaction="/doctor/dismiss">dismiss ticked</button></p>{{end}}
 <table>

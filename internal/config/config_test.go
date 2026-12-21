@@ -82,3 +82,27 @@ func TestProwlarrIsOptionalButPaired(t *testing.T) {
 		t.Fatal("a key without a URL was accepted")
 	}
 }
+
+func TestDownloadClientsAreOptionalButWhole(t *testing.T) {
+	setRequired(t)
+	setDiscord(t)
+	t.Setenv("VGC_QBITTORRENT_URL", "http://qbit:8080")
+	if _, err := Load(); err == nil {
+		t.Fatal("qBittorrent without a sign-in was accepted")
+	}
+	t.Setenv("VGC_QBITTORRENT_USERNAME", "u")
+	t.Setenv("VGC_QBITTORRENT_PASSWORD", "p")
+	t.Setenv("VGC_SABNZBD_URL", "http://sab:8080")
+	t.Setenv("VGC_SABNZBD_API_KEY", "k")
+	if _, err := Load(); err == nil {
+		t.Fatal("SABnzbd without its folder was accepted")
+	}
+	t.Setenv("VGC_SABNZBD_COMPLETE_DIR", "/")
+	if _, err := Load(); err == nil {
+		t.Fatal("the whole filesystem was accepted as the completed folder")
+	}
+	t.Setenv("VGC_SABNZBD_COMPLETE_DIR", "/data/sab/complete")
+	if c, err := Load(); err != nil || c.SabRemoteDir != "/data/sab/complete" {
+		t.Fatal(c.SabRemoteDir, err)
+	}
+}

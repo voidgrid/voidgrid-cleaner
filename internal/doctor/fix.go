@@ -51,6 +51,8 @@ type fixData struct {
 	Blocked bool `json:"blocked,omitempty"`
 	// Failed is a download Radarr or Sonarr handles itself, so Discord isn't told.
 	Failed bool `json:"failed,omitempty"`
+	// Client is the download client a cleanup finding is about.
+	Client string `json:"client,omitempty"`
 	// Resolution is what Plex measured, as Plex writes it.
 	Resolution string `json:"resolution,omitempty"`
 }
@@ -68,7 +70,7 @@ const localPrefix = "plex:local:"
 // Fixable reports whether the doctor can fix a finding.
 func Fixable(kind, subject string) bool {
 	return kind == KindWrongMatch || kind == KindQuestionable || kind == KindUntracked || kind == KindNotAccepted ||
-		kind == KindMissing || kind == KindStuck || isTdarrKind(kind) || (kind == KindHealth && strings.HasPrefix(subject, removedPrefix)) || kind == KindReleaseTitle || kind == KindNaming ||
+		kind == KindMissing || kind == KindStuck || isDownloadKind(kind) || isTdarrKind(kind) || (kind == KindHealth && strings.HasPrefix(subject, removedPrefix)) || kind == KindReleaseTitle || kind == KindNaming ||
 		kind == KindStaleRequest || kind == KindEmptyFolder || kind == KindStrayFile || kind == KindDuplicateSeason ||
 		(kind == KindSettings && (strings.HasPrefix(subject, localPrefix) || subject == emptyFoldersSubject))
 }
@@ -111,6 +113,10 @@ func (d *Doctor) Preview(ctx context.Context, f storage.Finding) (Preview, error
 	p := Preview{Finding: f}
 	if isTdarrKind(f.Kind) {
 		return p, d.previewTdarr(&p)
+	}
+	if isDownloadKind(f.Kind) {
+		d.previewDownload(&p)
+		return p, nil
 	}
 	var data fixData
 	if err := json.Unmarshal([]byte(f.Data), &data); err != nil {
@@ -325,6 +331,12 @@ func (d *Doctor) fixOutcome(ctx context.Context, job storage.FixJob) (state, det
 		return "failed", err.Error()
 	case !found || f.State != "open":
 		return "skipped", "the finding is no longer open"
+	case isDownloadKind(f.Kind): // who approved it matters if it has to wait
+		detail, err = d.applyDownload(ctx, f, job.Who)
+		if err != nil {
+			return "failed", err.Error()
+		}
+		return "done", detail
 	case isTdarrKind(f.Kind): // these carry no fix data
 		detail, err = d.apply(ctx, f, job.Choice)
 		if err != nil {

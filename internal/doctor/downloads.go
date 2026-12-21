@@ -232,6 +232,9 @@ func (d *Doctor) WatchDownloads(ctx context.Context, every time.Duration) {
 			if err := d.CheckDownloads(ctx); err != nil {
 				log.Printf("doctor: downloads: %v", err)
 			}
+			if err := d.removeApproved(ctx); err != nil {
+				log.Printf("doctor: approved downloads: %v", err)
+			}
 		}
 	}
 }

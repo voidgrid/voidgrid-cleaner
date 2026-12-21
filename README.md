@@ -50,6 +50,13 @@ tags. `:beta` follows every tag, `:latest` only stable ones, and each tag
 | `VGC_TDARR_API_KEY` | no | | Tdarr API key (Tools → API keys), only if its authentication is on |
 | `VGC_PROWLARR_URL` | no | | Prowlarr's web port, e.g. `http://prowlarr:9696`. Turns on the doctor's switched-off indexers section; needs `VGC_PROWLARR_API_KEY` too |
 | `VGC_PROWLARR_API_KEY` | no | | Prowlarr's API key (Settings → General), read-only use |
+| `VGC_QBITTORRENT_URL` | no | | qBittorrent's Web UI, e.g. `http://qbittorrent:8080`. Turns on download cleanup for torrents; needs the two below |
+| `VGC_QBITTORRENT_USERNAME` | no | | Web UI user |
+| `VGC_QBITTORRENT_PASSWORD` | no | | Web UI password |
+| `VGC_SABNZBD_URL` | no | | SABnzbd's web port, e.g. `http://sabnzbd:8080`. Turns on download cleanup for NZBs; needs the two below |
+| `VGC_SABNZBD_API_KEY` | no | | SABnzbd's API key (Config → General), not the NZB key |
+| `VGC_SABNZBD_COMPLETE_DIR` | no | | SABnzbd's completed folder **as mounted into this container, writable** |
+| `VGC_SABNZBD_REMOTE_DIR` | no | the above | SABnzbd's own path for that folder, only if it differs |
 | `VGC_DISCORD_ADMIN_CHANNEL` | no | | Channel ID for tech alerts: both daily digest posts, unlinked Add me notices and stuck downloads with their buttons |
 | `VGC_DELETE_LIVE` | no | `false` | `true` really deletes; anything else is a dry run |
 | `TZ` | no | `UTC` | Time zone for times on screen and the delete window, e.g. `Etc/UTC` |
@@ -220,6 +227,24 @@ With `VGC_PROWLARR_URL` and `VGC_PROWLARR_API_KEY` set, the doctor lists each in
 after failures, with the time it comes back. A finding goes once Prowlarr stops reporting the indexer, and an indexer
 you disabled yourself isn't listed. This only reads from Prowlarr. A line at the top of the page says whether the
 Prowlarr check is off, what it last found, or why Prowlarr couldn't be read.
+
+### Download cleanup
+
+With qBittorrent or SABnzbd set up, the doctor lists downloads in three sections:
+
+- **download leftover:** Radarr or Sonarr grabbed it, and what it was for has left the library. A season pack is
+  listed only once every episode from it has.
+- **likely download leftover:** in a Radarr or Sonarr category with no record of the grab, and a name that matches
+  nothing in either. This covers removals from before cleanup was set up. Check these before approving.
+- **manual download:** anything else, including unfinished torrents (approving one removes it at once) and whatever is
+  in SABnzbd's completed folder with no history entry, once it's a day old.
+
+Nothing is removed until you approve it, and nothing at all unless `VGC_DELETE_LIVE=true`. An approved torrent goes,
+files included, once it reaches the share limit set in qBittorrent; dismiss it to cancel. Set qBittorrent's action at
+the limit to **stop**, not remove, or it drops the torrent itself and leaves the files. Files another torrent also uses
+are kept. For an NZB the app deletes the files from the completed folder itself, then removes the history entry.
+
+Radarr and Sonarr forget what they grabbed when a movie or series is removed, so the app copies it on every doctor run.
 
 ### Downloads
 

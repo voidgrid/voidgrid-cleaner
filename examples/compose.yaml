@@ -24,6 +24,14 @@ services:
       # Switched-off indexers on the doctor page (both or neither):
       # VGC_PROWLARR_URL: http://prowlarr:9696
       # VGC_PROWLARR_API_KEY: CHANGEME
+      # Download cleanup on the doctor page. qBittorrent (all three or none):
+      # VGC_QBITTORRENT_URL: http://qbittorrent:8080
+      # VGC_QBITTORRENT_USERNAME: CHANGEME
+      # VGC_QBITTORRENT_PASSWORD: CHANGEME
+      # SABnzbd (all three or none); mount its completed folder writable at this path:
+      # VGC_SABNZBD_URL: http://sabnzbd:8080
+      # VGC_SABNZBD_API_KEY: CHANGEME
+      # VGC_SABNZBD_COMPLETE_DIR: /data/sab/complete
       # Deletion is a dry run until these are set:
       # VGC_DISCORD_BOT_TOKEN: CHANGEME
       # VGC_DISCORD_PUBLIC_KEY: CHANGEME

@@ -19,6 +19,8 @@ import (
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/discord"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/plex"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/prowlarr"
+	"github.com/voidgrid/voidgrid-cleaner/internal/clients/qbittorrent"
+	"github.com/voidgrid/voidgrid-cleaner/internal/clients/sabnzbd"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/seerr"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/tautulli"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/tdarr"
@@ -155,6 +157,13 @@ func run() error {
 	if cfg.ProwlarrURL != "" {
 		checkup.Prowlarr = &prowlarr.Client{BaseURL: cfg.ProwlarrURL, APIKey: cfg.ProwlarrAPIKey, HTTP: slow}
 	}
+	if cfg.QbitURL != "" {
+		checkup.Torrents = &qbittorrent.Client{BaseURL: cfg.QbitURL, Username: cfg.QbitUsername, Password: cfg.QbitPassword, HTTP: slow}
+	}
+	if cfg.SabURL != "" {
+		checkup.Usenet = &sabnzbd.Client{BaseURL: cfg.SabURL, APIKey: cfg.SabAPIKey, HTTP: slow}
+		checkup.Sab = doctor.SabFolder{Dir: cfg.SabDir, Remote: cfg.SabRemoteDir}
+	}
 	if cfg.SeerrDBPath != "" {
 		sdb, err := seerr.OpenDB(cfg.SeerrDBPath)
 		if err != nil {
@@ -166,6 +175,7 @@ func run() error {
 	s.Previews = checkup
 	s.Tdarr = checkup
 	s.Prowlarr = checkup
+	s.Cleanup = checkup
 	s.Assigner = checkup
 	s.Downloads = checkup
 	s.Space = checkup

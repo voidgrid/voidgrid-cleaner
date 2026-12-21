@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 )
@@ -41,6 +42,12 @@ type Config struct {
 	// ProwlarrURL and ProwlarrAPIKey turn on the doctor's indexer check; optional, but together.
 	ProwlarrURL    string
 	ProwlarrAPIKey string
+	// The download cleanup's clients; each set is optional, but together.
+	QbitURL, QbitUsername, QbitPassword string
+	SabURL, SabAPIKey                   string
+	// SabDir is SABnzbd's completed folder as mounted here; SabRemoteDir is
+	// SABnzbd's name for it.
+	SabDir, SabRemoteDir string
 	// DiscordAdminChannel takes tech alerts; optional.
 	DiscordAdminChannel string
 	DeleteLive          bool
@@ -81,6 +88,22 @@ func Load() (Config, error) {
 	c.ProwlarrURL, c.ProwlarrAPIKey = os.Getenv("VGC_PROWLARR_URL"), os.Getenv("VGC_PROWLARR_API_KEY")
 	if c.ProwlarrURL == "" != (c.ProwlarrAPIKey == "") {
 		return c, errors.New("config: VGC_PROWLARR_URL and VGC_PROWLARR_API_KEY go together")
+	}
+	c.QbitURL, c.QbitUsername, c.QbitPassword = os.Getenv("VGC_QBITTORRENT_URL"), os.Getenv("VGC_QBITTORRENT_USERNAME"), os.Getenv("VGC_QBITTORRENT_PASSWORD")
+	if (c.QbitURL == "") != (c.QbitUsername == "") || (c.QbitURL == "") != (c.QbitPassword == "") {
+		return c, errors.New("config: VGC_QBITTORRENT_URL, VGC_QBITTORRENT_USERNAME and VGC_QBITTORRENT_PASSWORD go together")
+	}
+	c.SabURL, c.SabAPIKey, c.SabDir = os.Getenv("VGC_SABNZBD_URL"), os.Getenv("VGC_SABNZBD_API_KEY"), os.Getenv("VGC_SABNZBD_COMPLETE_DIR")
+	if (c.SabURL == "") != (c.SabAPIKey == "") || (c.SabURL == "") != (c.SabDir == "") {
+		return c, errors.New("config: VGC_SABNZBD_URL, VGC_SABNZBD_API_KEY and VGC_SABNZBD_COMPLETE_DIR go together")
+	}
+	if c.SabRemoteDir = os.Getenv("VGC_SABNZBD_REMOTE_DIR"); c.SabRemoteDir == "" {
+		c.SabRemoteDir = c.SabDir
+	}
+	for _, p := range []string{c.SabDir, c.SabRemoteDir} {
+		if p != "" && (!path.IsAbs(p) || path.Clean(p) == "/") {
+			return c, errors.New("config: VGC_SABNZBD_COMPLETE_DIR and VGC_SABNZBD_REMOTE_DIR must be full paths to a folder")
+		}
 	}
 	c.DiscordBotToken, c.DiscordChannel = os.Getenv("VGC_DISCORD_BOT_TOKEN"), os.Getenv("VGC_DISCORD_CHANNEL")
 	key := os.Getenv("VGC_DISCORD_PUBLIC_KEY")
