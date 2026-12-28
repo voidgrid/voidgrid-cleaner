@@ -88,6 +88,10 @@
             <input type="number" name="size" min="0" step="any" value="{{if .Filter.MinSizeGB}}{{.Filter.MinSizeGB}}{{end}}">
         </label>
         </div>
+        <div class="filter-actions">
+            <button type="submit">go</button>
+            {{if $active}}<a href="/library/{{.Current.Key}}?q={{.Filter.Search}}&amp;sort={{.Filter.Sort}}">clear</a>{{end}}
+        </div>
     </details>
 </form>
 <p class="muted" id="count">{{.Total}} {{if eq .Current.Type "show"}}shows{{else}}movies{{end}}{{if not $.User.IsAdmin}} you requested{{end}}{{if .Filter.Search}} matching "{{.Filter.Search}}"{{end}}.</p>

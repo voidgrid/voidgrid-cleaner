@@ -458,6 +458,13 @@ func TestLibraryFilterForm(t *testing.T) {
 			t.Errorf("form lacks %q", want)
 		}
 	}
+	// The panel's own clear drops the filters and keeps the search and sort.
+	if _, b := titles("q=bobs+%26+co&sort=newest&never=1"); !strings.Contains(b, `<a href="/library/1?q=bobs%20%26%20co&amp;sort=newest">clear</a>`) {
+		t.Error("the filters panel lacks its clear link")
+	}
+	if _, b := titles("q=bobs"); strings.Contains(b, `?q=bobs&amp;sort=`) {
+		t.Error("the filters panel offers clear with no filter set")
+	}
 	// An unknown unit means days.
 	if _, b := titles("unwatched=3&unit=fortnights"); !strings.Contains(b, `<option value="days" selected>`) {
 		t.Error("an unknown unit isn't days")

@@ -328,6 +328,13 @@ details.filters {
     margin: 0;
 }
 
+.filter-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-bottom: 0.5rem;
+}
+
 details.filters summary {
     cursor: pointer;
     color: var(--fg-bright);
