@@ -62,10 +62,11 @@ func discsIn(names []string) []string {
 	return slices.Compact(out)
 }
 
-// DiscLink is a disc image in a stuck download, and what it's for.
+// DiscLink is a disc to convert, and what it's for.
 type DiscLink struct {
 	Path              string
 	MovieID, SeriesID int64
+	Movie             bool // in a movie library, whether or not Radarr knows it
 }
 
 func isMedia(name string) bool {

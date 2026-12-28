@@ -118,6 +118,7 @@ func setup(t *testing.T) (*Manager, *fake) {
 		t.Fatal(err)
 	}
 	f := &fake{imports: true}
+	f.queue = []arr.QueueRecord{{ID: 9, DownloadID: "D0", OutputPath: "/d.iso", TrackedDownloadState: "importBlocked"}}
 	return &Manager{DB: db, Converter: f, Sonarr: f, Radarr: fakeRadarr{f}, Wait: time.Millisecond}, f
 }
 
@@ -190,7 +191,7 @@ func TestTick(t *testing.T) {
 func TestStuckDownloadRemovedAfterEveryDisc(t *testing.T) {
 	m, f := setup(t)
 	ctx := context.Background()
-	f.queue = []arr.QueueRecord{{ID: 4, DownloadID: "D1", OutputPath: "/dl/Film"}}
+	f.queue = []arr.QueueRecord{{ID: 4, DownloadID: "D1", OutputPath: "/dl/Film", TrackedDownloadStatus: "warning"}}
 	f.discs = []converter.Disc{{Path: "/dl/Film/d1.iso"}, {Path: "/dl/Film/d2.iso"}, {Path: "/dl/Film Two/x.iso"}}
 	f.status = converter.Status{State: converter.Done, Output: "/o/a/x.mkv"}
 	convert := func(disc string) {
@@ -227,5 +228,37 @@ func TestReplace(t *testing.T) {
 	m.Tick(ctx)
 	if len(f.deleted) != 1 {
 		t.Fatalf("deleted %v", f.deleted)
+	}
+}
+
+func (f *fake) RootFolders(context.Context) ([]arr.RootFolder, error) {
+	return []arr.RootFolder{{Path: "/tv"}}, nil
+}
+
+// Only a disc in a library or a finished, stuck download can be converted.
+func TestOnlyDoctorDiscs(t *testing.T) {
+	m, f := setup(t)
+	ctx := context.Background()
+	for name, queue := range map[string][]arr.QueueRecord{
+		"not in the queue":  nil,
+		"not stuck":         {{DownloadID: "D0", OutputPath: "/d.iso", TrackedDownloadStatus: "ok"}},
+		"still downloading": {{DownloadID: "D0", OutputPath: "/d.iso", TrackedDownloadStatus: "warning", Sizeleft: 1}},
+	} {
+		f.queue = queue
+		if _, err := m.Scan(ctx, "/d.iso"); !errors.Is(err, ErrPick) {
+			t.Errorf("%s, scan: %v", name, err)
+		}
+		if err := m.Submit(ctx, "/d.iso", 5, []Pick{{Title: 1, Episodes: []int64{1}}}, converter.Defaults, false); !errors.Is(err, ErrPick) {
+			t.Errorf("%s, submit: %v", name, err)
+		}
+		if err := m.SubmitMovie(ctx, "/d.iso", 3, 1, converter.MovieDefaults, false); !errors.Is(err, ErrPick) {
+			t.Errorf("%s, movie: %v", name, err)
+		}
+	}
+	if len(f.jobs) != 0 {
+		t.Fatalf("queued: %+v", f.jobs)
+	}
+	if _, err := m.Scan(ctx, "/tv/Show/d.iso"); err != nil {
+		t.Fatalf("library disc: %v", err)
 	}
 }

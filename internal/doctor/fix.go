@@ -124,6 +124,9 @@ func (d *Doctor) Preview(ctx context.Context, f storage.Finding) (Preview, error
 		d.previewDownload(&p)
 		return p, nil
 	}
+	if f.Kind == KindDisc {
+		return p, previewDisc(&p)
+	}
 	var data fixData
 	if err := json.Unmarshal([]byte(f.Data), &data); err != nil {
 		return p, err

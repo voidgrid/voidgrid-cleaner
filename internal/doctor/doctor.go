@@ -61,6 +61,7 @@ const (
 // Labels names each kind, in the order the screen lists them.
 var Labels = []struct{ Kind, Label string }{
 	{KindStuck, "stuck download"},
+	{KindDisc, "disc in the library"},
 	{KindIndexer, "prowlarr indexer failing"},
 	{KindPathNotMounted, "path not mounted"},
 	{KindPathNotVerified, "path not verified"},
@@ -185,6 +186,8 @@ type Doctor struct {
 	DryRun bool
 	// Alerts posts stuck downloads; nil posts nothing.
 	Alerts DownloadAlerter
+	// Discs lists the converter's discs; nil means it isn't set up.
+	Discs DiscLister
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 
@@ -414,6 +417,7 @@ func (d *Doctor) Run(ctx context.Context) bool {
 	} else {
 		save(true, KindNoRequester, func() []storage.Finding { return nil })
 	}
+	tryFind(arrs, KindDisc, func() ([]storage.Finding, error) { return d.libraryDiscs(ctx, &s) })
 	d.checkTdarr(ctx, tryFind, save)
 	d.checkProwlarr(ctx, tryFind, save)
 	d.checkDownloads(ctx, tryFind, save)

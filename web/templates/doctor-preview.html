@@ -7,7 +7,7 @@
     <section>
         <h2>{{.Finding.Title}}</h2>
         {{range .Lines}}<p>{{.}}</p>{{end}}
-        {{range .Discs}}<p><a href="/discs/disc?path={{.Path}}{{if .MovieID}}&amp;movie={{.MovieID}}{{else}}&amp;series={{.SeriesID}}{{end}}">convert {{.Path}}</a></p>{{end}}
+        {{range .Discs}}<p><a href="/discs/disc?path={{.Path}}{{if .MovieID}}&amp;movie={{.MovieID}}{{else if .Movie}}&amp;kind=movie{{else}}&amp;series={{.SeriesID}}{{end}}">convert {{.Path}}</a></p>{{end}}
         {{$id := .Finding.ID}}
         {{if .CanFix}}
         <input type="hidden" name="id" value="{{$id}}">

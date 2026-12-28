@@ -4,20 +4,9 @@
 {{if .Off}}
 <p class="muted">no converter is set up: see disc images in the readme.</p>
 {{else}}
-<p class="muted">disc images the converter can see. open one to say which title is the movie or which episode. the image itself is never changed or deleted.</p>
-{{if .Discs}}
-<table>
-    <thead><tr><th>disc image</th><th>size</th></tr></thead>
-    <tbody>
-    {{range .Discs}}<tr><td><a href="/discs/disc?path={{.Path}}">{{.Path}}</a></td><td>{{gb .Size}}</td></tr>{{end}}
-    </tbody>
-</table>
-{{else}}
-<p class="muted">no disc images found.</p>
-{{end}}
+<p class="muted">progress of conversions. to start one, use a disc's convert link in the doctor.</p>
 <div data-live>
 {{if .Jobs}}
-<h2>conversions</h2>
 <table>
     <thead><tr><th>what</th><th>from</th><th>state</th></tr></thead>
     <tbody>
@@ -30,6 +19,8 @@
     {{end}}
     </tbody>
 </table>
+{{else}}
+<p class="muted">nothing has been converted yet.</p>
 {{end}}
 </div>
 {{end}}

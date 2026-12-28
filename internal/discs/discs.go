@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,6 +49,7 @@ type Radarr interface {
 
 type arrCommon interface {
 	Queue(context.Context) ([]arr.QueueRecord, error)
+	RootFolders(context.Context) ([]arr.RootFolder, error)
 	ListFolder(context.Context, string) ([]string, []string, error)
 	RemoveQueue(ctx context.Context, ids []int64, blocklist, skipRedownload bool) error
 	Command(context.Context, map[string]any) (int64, error)
@@ -79,12 +81,18 @@ func pickError(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrPick}, a...)...)
 }
 
-// Discs lists the disc images the converter can see.
-func (m *Manager) Discs(ctx context.Context) ([]converter.Disc, error) { return m.Converter.Discs(ctx) }
-
-// Scan reads a disc's titles.
+// Scan reads the titles of a disc in a library or a stuck download.
 func (m *Manager) Scan(ctx context.Context, path string) (converter.Scan, error) {
-	return m.Converter.Scan(ctx, path)
+	for _, a := range []arrCommon{m.Sonarr, m.Radarr} {
+		_, err := m.allowed(ctx, a, path)
+		if err == nil {
+			return m.Converter.Scan(ctx, path)
+		}
+		if !errors.Is(err, ErrPick) {
+			return converter.Scan{}, err
+		}
+	}
+	return converter.Scan{}, errNotStuck
 }
 
 // Series lists Sonarr's shows.
@@ -124,7 +132,7 @@ func (m *Manager) Submit(ctx context.Context, disc string, seriesID int64, picks
 	for _, e := range eps {
 		byID[e.ID] = e
 	}
-	download, err := downloadOf(ctx, m.Sonarr, disc)
+	download, err := m.allowed(ctx, m.Sonarr, disc)
 	if err != nil {
 		return err
 	}
@@ -263,7 +271,7 @@ func (m *Manager) SubmitMovie(ctx context.Context, disc string, movieID int64, t
 	if movies[i].HasFile && !replace {
 		return pickError("%s already has a file; tick replace to overwrite it", movies[i].Title)
 	}
-	download, err := downloadOf(ctx, m.Radarr, disc)
+	download, err := m.allowed(ctx, m.Radarr, disc)
 	if err != nil {
 		return err
 	}
@@ -286,18 +294,38 @@ func within(p, folder string) bool {
 	return folder != "" && (p == folder || strings.HasPrefix(p, folder+"/"))
 }
 
-// downloadOf is the download a disc image is part of, or "" if it isn't in the queue.
+var errNotStuck = pickError("only a disc in a library or a stuck download can be converted")
+
+// allowed accepts the discs the doctor offers: one under a Radarr or Sonarr
+// root folder, or in a finished, stuck download, whose ID it returns.
+func (m *Manager) allowed(ctx context.Context, a arrCommon, disc string) (string, error) {
+	for _, lib := range []arrCommon{m.Sonarr, m.Radarr} {
+		roots, err := lib.RootFolders(ctx)
+		if err != nil {
+			return "", err
+		}
+		for _, r := range roots {
+			if within(disc, r.Path) && filepath.Clean(disc) == disc {
+				return "", nil
+			}
+		}
+	}
+	return downloadOf(ctx, a, disc)
+}
+
+// downloadOf is the finished, stuck download a disc is part of.
 func downloadOf(ctx context.Context, a arrCommon, disc string) (string, error) {
 	queue, err := a.Queue(ctx)
 	if err != nil {
 		return "", err
 	}
 	for _, q := range queue {
-		if q.DownloadID != "" && within(disc, q.OutputPath) {
+		stuck := q.TrackedDownloadState == "importBlocked" || q.TrackedDownloadStatus == "warning" || q.TrackedDownloadStatus == "error"
+		if stuck && q.Sizeleft == 0 && q.DownloadID != "" && within(disc, q.OutputPath) {
 			return q.DownloadID, nil
 		}
 	}
-	return "", nil
+	return "", errNotStuck
 }
 
 // finishDownload removes the stuck download a job's disc came from, without a

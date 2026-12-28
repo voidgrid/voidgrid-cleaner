@@ -169,6 +169,9 @@ func run() error {
 	if cfg.TdarrURL != "" {
 		checkup.Tdarr = &tdarr.Client{BaseURL: cfg.TdarrURL, APIKey: cfg.TdarrAPIKey, HTTP: slow}
 	}
+	if cfg.ConverterURL != "" {
+		checkup.Discs = &converter.Client{BaseURL: cfg.ConverterURL, HTTP: hc}
+	}
 	if cfg.ProwlarrURL != "" {
 		checkup.Prowlarr = &prowlarr.Client{BaseURL: cfg.ProwlarrURL, APIKey: cfg.ProwlarrAPIKey, HTTP: slow}
 	}

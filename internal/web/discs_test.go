@@ -20,10 +20,6 @@ type fakeDiscs struct {
 	title    int
 }
 
-func (f *fakeDiscs) Discs(context.Context) ([]converter.Disc, error) {
-	return []converter.Disc{{Path: "/m/tv/Show & Co/d1.iso", Size: 1 << 30}}, nil
-}
-
 func (f *fakeDiscs) Scan(context.Context, string) (converter.Scan, error) {
 	if f.scanning {
 		return converter.Scan{Scanning: true}, nil
@@ -61,7 +57,7 @@ func TestDiscPages(t *testing.T) {
 	}
 	f := &fakeDiscs{scanning: true}
 	s.Discs = f
-	if b := body(t, get(t, c, app.URL+"/discs")); !strings.Contains(b, `href="/discs/disc?path=%2fm%2ftv%2fShow%20%26%20Co%2fd1.iso"`) {
+	if b := body(t, get(t, c, app.URL+"/discs")); !strings.Contains(b, "progress of conversions") || strings.Contains(b, `href="/discs/disc`) {
 		t.Fatalf("list: %s", b)
 	}
 	if resp := get(t, c, app.URL+"/discs/disc?path=x.iso"); resp.Header.Get("Refresh") == "" {

@@ -16,9 +16,8 @@ import (
 	"github.com/voidgrid/voidgrid-cleaner/internal/storage"
 )
 
-// DiscManager reads disc images and turns their titles into episodes.
+// DiscManager turns the titles of a stuck download's disc into files.
 type DiscManager interface {
-	Discs(context.Context) ([]converter.Disc, error)
 	Scan(context.Context, string) (converter.Scan, error)
 	Series(context.Context) ([]arr.Series, error)
 	Episodes(context.Context, int64) ([]arr.Episode, error)
@@ -28,9 +27,8 @@ type DiscManager interface {
 }
 
 type discsPage struct {
-	Off   bool // no converter is configured
-	Discs []converter.Disc
-	Jobs  []storage.DiscJob
+	Off  bool // no converter is configured
+	Jobs []storage.DiscJob
 }
 
 type discPage struct {
@@ -68,10 +66,6 @@ func (s *Server) discsList(w http.ResponseWriter, r *http.Request) {
 			log.Printf("web: disc jobs: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
-		}
-		if p.Discs.Discs, err = s.Discs.Discs(r.Context()); err != nil {
-			log.Printf("web: discs: %v", err)
-			p.Error = "Couldn't reach the converter: " + err.Error()
 		}
 	}
 	render(w, http.StatusOK, "discs", p)
