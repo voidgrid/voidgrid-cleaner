@@ -259,6 +259,9 @@ download. The fixes: import it as Radarr or Sonarr identified it, remove it,
 blocklist only, or blocklist and search. With `VGC_DISCORD_ADMIN_CHANNEL` set, it's also posted there with buttons for remove
 and both blocklists; only an admin whose Discord account is linked on the users page can press them.
 
+The users page also suggests links from the Discord ID each user has in their Seerr notification settings. Nothing
+is linked until an admin confirms it.
+
 ### Log
 
 The **log** page shows who decided what: status changes, deletions and each of their steps, Keep and Add me presses, and

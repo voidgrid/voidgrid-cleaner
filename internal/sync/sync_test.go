@@ -17,6 +17,7 @@ import (
 )
 
 type fakes struct {
+	discord   map[int64][]string
 	users     []seerr.User
 	reqs      []seerr.Request
 	secs      []plex.Section
@@ -99,6 +100,10 @@ func item(key, title, guid string) plex.Item {
 		ID string `json:"id"`
 	}{guid})
 	return it
+}
+
+func (f *fakes) DiscordIDs(_ context.Context, id int64) ([]string, error) {
+	return f.discord[id], nil
 }
 
 func setup(t *testing.T) (*Syncer, *fakes) {
@@ -469,5 +474,42 @@ func TestTagsAreCopiedPerLibraryAndKeptOnFailure(t *testing.T) {
 	}
 	if !failed {
 		t.Fatalf("the failure wasn't recorded: %+v", st)
+	}
+}
+
+// Seerr's Discord IDs are only suggestions until confirmed, and a link already made wins.
+func TestSeerrDiscordSuggestions(t *testing.T) {
+	s, f := setup(t)
+	ctx := context.Background()
+	f.discord = map[int64][]string{1: {"111111111111111111"}, 7: {"777777777777777777"}}
+	s.DiscordName = func(_ context.Context, id string) (string, error) {
+		if id == "777777777777777777" {
+			return "", errors.New("unknown user")
+		}
+		return "Ann", nil
+	}
+	s.Run(ctx)
+	got, err := s.DB.DiscordSuggestions(ctx)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("suggestions: %+v, %v", got, err)
+	}
+	if linked, _ := s.DB.DiscordUsers(ctx); len(linked) != 0 {
+		t.Fatalf("a sync linked someone: %+v", linked)
+	}
+	if ok, err := s.DB.ConfirmDiscord(ctx, "777777777777777777", 1); ok || err != nil {
+		t.Fatalf("confirmed what seerr never suggested: %v, %v", ok, err)
+	}
+	if ok, err := s.DB.ConfirmDiscord(ctx, "111111111111111111", 1); !ok || err != nil {
+		t.Fatalf("confirm: %v, %v", ok, err)
+	}
+	linked, _ := s.DB.DiscordUsers(ctx)
+	if len(linked) != 1 || linked[0].SeerrID != 1 || linked[0].Name != "Ann" {
+		t.Fatalf("linked: %+v", linked)
+	}
+	// Seerr later giving that account to someone else doesn't offer to move it.
+	f.discord = map[int64][]string{7: {"111111111111111111"}}
+	s.Run(ctx)
+	if got, _ := s.DB.DiscordSuggestions(ctx); len(got) != 0 {
+		t.Fatalf("a made link was offered again: %+v", got)
 	}
 }

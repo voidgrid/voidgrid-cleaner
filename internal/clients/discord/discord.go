@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -84,6 +85,21 @@ func (c *Client) GuildOwner(ctx context.Context) (string, error) {
 	}
 	err := c.do(ctx, http.MethodGet, "/guilds/"+ch.GuildID, nil, &g)
 	return g.OwnerID, err
+}
+
+// UserName is what Discord calls a user: their display name, else username.
+func (c *Client) UserName(ctx context.Context, id string) (string, error) {
+	var u struct {
+		Username   string `json:"username"`
+		GlobalName string `json:"global_name"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/users/"+url.PathEscape(id), nil, &u); err != nil {
+		return "", err
+	}
+	if u.GlobalName != "" {
+		return u.GlobalName, nil
+	}
+	return u.Username, nil
 }
 
 // noMentions stops a title or name pinging anyone.

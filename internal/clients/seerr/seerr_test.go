@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -153,6 +154,28 @@ func TestAdminIncludesAutoApprove(t *testing.T) {
 	for perms, want := range map[int64]bool{2: true, 16: true, 128: true, 256: true, 512: true, 32: false, 0: false, 4194336: false} {
 		if got := (User{Permissions: perms}).IsAdmin(); got != want {
 			t.Fatalf("%d: got %v", perms, got)
+		}
+	}
+}
+
+func TestDiscordIDs(t *testing.T) {
+	one, two := strings.Repeat("1", 18), strings.Repeat("2", 18)
+	for body, want := range map[string]string{
+		`{"discordId":"` + one + `","pgpKey":"` + two + `"}`: one,
+		`{"discordIds":"` + one + `,` + two + `"}`:           one + " " + two,
+		`{"discordIds":["` + one + `"],"discordId":null}`:    one,
+		`{"discordId":""}`: "",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/user/3/settings/notifications" {
+				t.Errorf("path %s", r.URL.Path)
+			}
+			_, _ = w.Write([]byte(body))
+		}))
+		ids, err := (&Client{BaseURL: srv.URL}).DiscordIDs(context.Background(), 3)
+		srv.Close()
+		if got := strings.Join(ids, " "); err != nil || got != want {
+			t.Errorf("%s: got %q, %v", body, got, err)
 		}
 	}
 }

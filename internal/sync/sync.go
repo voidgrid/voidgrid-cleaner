@@ -28,6 +28,7 @@ type (
 	SeerrAPI interface {
 		Users(context.Context) ([]seerr.User, error)
 		Requests(context.Context) ([]seerr.Request, error)
+		DiscordIDs(context.Context, int64) ([]string, error)
 	}
 	PlexAPI interface {
 		Sections(context.Context) ([]plex.Section, error)
@@ -56,6 +57,7 @@ const (
 	SrcUsers       = "seerr users"
 	SrcLibrary     = "plex library + radarr/sonarr"
 	SrcRequests    = "seerr requests"
+	SrcDiscordIDs  = "seerr discord ids"
 	SrcHistory     = "tautulli history"
 	SrcHistoryFull = "tautulli history (full)"
 	SrcPlexHistory = "plex history"
@@ -77,6 +79,9 @@ type Syncer struct {
 	// Owner returns the server owner's plex.tv ID: Plex's history calls them
 	// account 1, and everything else here uses the plex.tv ID.
 	Owner func(context.Context) (int64, error)
+	// DiscordName names a Discord user, to show who a suggested link is; nil
+	// without a bot.
+	DiscordName func(context.Context, string) (string, error)
 	// After runs when a sync finishes, if set.
 	After func(context.Context)
 
@@ -114,6 +119,7 @@ func (s *Syncer) Run(ctx context.Context) bool {
 		fn   func(context.Context) (int, error)
 	}{
 		{SrcUsers, s.users},
+		{SrcDiscordIDs, s.discordIDs},
 		{SrcLibrary, s.library},
 		{SrcRequests, s.requests},
 		{histName, histFn},
@@ -158,6 +164,33 @@ func (s *Syncer) users(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	return len(us), nil
+}
+
+// discordIDs copies the Discord IDs Seerr users have set, for an admin to
+// confirm on the users page.
+func (s *Syncer) discordIDs(ctx context.Context) (int, error) {
+	us, err := s.Seerr.Users(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var out []storage.SeerrDiscord
+	for _, u := range us {
+		ids, err := s.Seerr.DiscordIDs(ctx, u.ID)
+		if err != nil {
+			return 0, err
+		}
+		for _, id := range ids {
+			d := storage.SeerrDiscord{SeerrID: u.ID, DiscordID: id}
+			if s.DiscordName != nil {
+				// The name only helps the admin recognise the account.
+				if d.Name, err = s.DiscordName(ctx, id); err != nil {
+					log.Printf("sync: discord name of seerr user %d: %v", u.ID, err)
+				}
+			}
+			out = append(out, d)
+		}
+	}
+	return len(out), s.DB.ReplaceSeerrDiscord(ctx, out)
 }
 
 func (s *Syncer) library(ctx context.Context) (int, error) {

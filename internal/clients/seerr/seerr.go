@@ -7,9 +7,12 @@ package seerr
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -117,6 +120,24 @@ func (c *Client) UserByPlexID(ctx context.Context, plexID int64) (u User, found 
 // Users returns every Seerr user.
 func (c *Client) Users(ctx context.Context) ([]User, error) {
 	return pages[User](ctx, c, "/api/v1/user?")
+}
+
+// discordID picks Discord's IDs out of whatever holds them: Seerr has had one
+// ID in discordId and, later, several in discordIds.
+var discordID = regexp.MustCompile(`\d{15,20}`)
+
+// DiscordIDs returns the Discord user IDs in a user's notification settings.
+func (c *Client) DiscordIDs(ctx context.Context, userID int64) ([]string, error) {
+	var out struct {
+		ID  json.RawMessage `json:"discordId"`
+		IDs json.RawMessage `json:"discordIds"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/api/v1/user/"+strconv.FormatInt(userID, 10)+"/settings/notifications", true, nil, &out); err != nil {
+		return nil, err
+	}
+	ids := discordID.FindAllString(string(out.ID)+" "+string(out.IDs), -1)
+	slices.Sort(ids)
+	return slices.Compact(ids), nil
 }
 
 // Requests returns every request, of any status.

@@ -94,6 +94,7 @@ type page struct {
 	Libraries  []storage.Section
 	Accounts   []storage.PlexAccount
 	Discord    []storage.DiscordUser
+	Suggested  []storage.SeerrDiscord
 	Users      []storage.User
 	Status     *statusPage
 	Settings   *settingsPage
@@ -403,6 +404,7 @@ func (s *Server) Router() http.Handler {
 			r.Post("/settings", s.saveSettings)
 			r.Post("/users/plex/{id}", s.setPlexAccount)
 			r.Post("/users/discord/{id}", s.setDiscordUser)
+			r.Post("/users/discord/{id}/confirm", s.confirmDiscord)
 			r.Get("/library/item/{ratingKey}/episodes", s.episodes)
 			r.Post("/library/item/{ratingKey}/episodes/{episodeKey}/delete", s.markEpisode)
 			r.Post("/library/item/{ratingKey}/episodes/{episodeKey}/cancel", s.cancelEpisode)
@@ -482,7 +484,35 @@ func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	render(w, http.StatusOK, "users", page{User: &u, Accounts: accounts, Users: users, Discord: discordUsers})
+	suggested, err := s.DB.DiscordSuggestions(r.Context())
+	if err != nil {
+		log.Printf("web: discord suggestions: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	render(w, http.StatusOK, "users", page{User: &u, Accounts: accounts, Users: users, Discord: discordUsers, Suggested: suggested})
+}
+
+// confirmDiscord makes a link Seerr suggested.
+func (s *Server) confirmDiscord(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	seerrID, err := strconv.ParseInt(r.PostFormValue("seerr_user"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad user", http.StatusBadRequest)
+		return
+	}
+	found, err := s.DB.ConfirmDiscord(r.Context(), chi.URLParam(r, "id"), seerrID)
+	if err != nil {
+		log.Printf("web: confirm discord user: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	s.DB.Audit(r.Context(), userFrom(r.Context()).Name, "link discord user", chi.URLParam(r, "id"), "seerr user "+strconv.FormatInt(seerrID, 10))
+	http.Redirect(w, r, "/users", http.StatusSeeOther)
 }
 
 func (s *Server) setDiscordUser(w http.ResponseWriter, r *http.Request) {

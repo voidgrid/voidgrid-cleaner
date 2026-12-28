@@ -23,9 +23,25 @@
     {{end}}
     </tbody>
 </table>
+{{if .Suggested}}
+<h2>discord ids from seerr</h2>
+<p class="muted">from each user's notification settings in seerr. nothing is linked until you confirm it. users can set their own, so check it's them: a linked admin can press the admin buttons.</p>
+<table>
+    <thead><tr><th>seerr user</th><th>discord user</th><th><span class="visually-hidden">actions</span></th></tr></thead>
+    <tbody>
+    {{range .Suggested}}
+    <tr>
+        <td>{{.SeerrName}}</td>
+        <td>{{if .Name}}{{.Name}} {{end}}<span class="muted">{{.DiscordID}}</span></td>
+        <td><form class="inline-form" method="post" action="/users/discord/{{.DiscordID}}/confirm"><input type="hidden" name="seerr_user" value="{{.SeerrID}}"><button type="submit" aria-label="confirm {{.SeerrName}}">confirm</button></form></td>
+    </tr>
+    {{end}}
+    </tbody>
+</table>
+{{end}}
 {{if .Discord}}
 <h2>discord</h2>
-<p class="muted">people who pressed a button on discord. a keep already happened, and linking shows who it was. an add me waits for the link, then applies.</p>
+<p class="muted">people who pressed a button on discord or whose seerr id you confirmed. a keep already happened, and linking shows who it was. an add me waits for the link, then applies.</p>
 <table>
     <thead><tr><th>discord user</th><th>first seen</th><th>seerr user</th></tr></thead>
     <tbody>

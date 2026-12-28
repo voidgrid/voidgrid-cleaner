@@ -104,6 +104,7 @@ func run() error {
 		bot := &discord.Client{BaseURL: "https://discord.com/api/v10", Token: cfg.DiscordBotToken, Channel: cfg.DiscordChannel, AdminChannel: cfg.DiscordAdminChannel, HTTP: hc}
 		worker.AdminChannel = cfg.DiscordAdminChannel != ""
 		worker.Notify = bot
+		syncer.DiscordName = bot.UserName
 		// The server owner is who admin notices tag until someone picks another.
 		if owner, err := bot.GuildOwner(ctx); err != nil {
 			log.Printf("discord: server owner: %v", err)
