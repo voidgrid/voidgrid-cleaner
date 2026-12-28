@@ -5,6 +5,35 @@
 {{if .Scanning}}
 <p class="muted">reading the disc. this page reloads by itself.</p>
 {{else if .Titles}}
+<p>{{if .Movie}}a movie disc. <a href="/discs/disc?path={{.Path}}">it's tv episodes</a>{{else}}a tv disc. <a href="/discs/disc?path={{.Path}}&amp;kind=movie">it's a movie</a>{{end}}</p>
+{{if .Movie}}
+<form method="post" action="/discs/jobs">
+    <input type="hidden" name="path" value="{{.Path}}">
+    <input type="hidden" name="kind" value="movie">
+    <label>movie
+        <select name="movie">
+            <option value="">choose a movie</option>
+            {{range .Movies}}<option value="{{.ID}}"{{if eq .ID $.Disc.MovieID}} selected{{end}}>{{.Title}} ({{.Year}}){{if .HasFile}} (has a file){{end}}</option>{{end}}
+        </select>
+    </label>
+    <table>
+        <thead><tr><th>title</th><th>length</th><th>chapters</th><th>audio</th></tr></thead>
+        <tbody>
+        {{range .Titles}}
+        <tr>
+            <td><label class="check"><input type="radio" name="title" value="{{.Index}}"{{if eq .Index $.Disc.Main}} checked{{end}}> {{.Index}}</label></td>
+            <td>{{.Length}}</td>
+            <td>{{.Chapters}}</td>
+            <td>{{range .Audio}}{{.}} {{end}}</td>
+        </tr>
+        {{end}}
+        </tbody>
+    </table>
+    {{template "disc-settings" .Defaults}}
+    <label class="check"><input type="checkbox" name="replace" value="1"> replace the movie's file if it has one</label>
+    <button type="submit">convert and import</button>
+</form>
+{{else}}
 <form method="get" action="/discs/disc">
     <input type="hidden" name="path" value="{{.Path}}">
     <label>show
@@ -35,19 +64,23 @@
         {{end}}
         </tbody>
     </table>
-    <p>
-        <label>quality (lower is better) <input type="number" name="quality" min="1" max="51" value="{{.Defaults.Quality}}"></label>
-        <label>largest size
-            <select name="height"><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select>
-        </label>
-        <label>audio languages <input name="audio" value="{{.Defaults.Audio}}"></label>
-        <label>subtitle languages <input name="subs" value="{{.Defaults.Subs}}"></label>
-    </p>
+    {{template "disc-settings" .Defaults}}
     <label class="check"><input type="checkbox" name="replace" value="1"> replace episodes that already have a file</label>
     <button type="submit">convert and import</button>
 </form>
 {{end}}
 {{end}}
 {{end}}
+{{end}}
 <p><a href="/discs">back to discs</a></p>
+{{end}}
+{{define "disc-settings"}}
+    <p>
+        <label>quality (lower is better) <input type="number" name="quality" min="1" max="51" value="{{.Quality}}"></label>
+        <label>largest size
+            <select name="height"><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select>
+        </label>
+        <label>audio languages <input name="audio" value="{{.Audio}}"></label>
+        <label>subtitle languages <input name="subs" value="{{.Subs}}"></label>
+    </p>
 {{end}}

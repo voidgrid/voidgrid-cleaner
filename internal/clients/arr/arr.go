@@ -148,6 +148,7 @@ type Movie struct {
 	IsAvailable      bool       `json:"isAvailable"`
 	AlternateTitles  []AltTitle `json:"alternateTitles"`
 	MovieFile        *struct {
+		ID           int64  `json:"id"`
 		RelativePath string `json:"relativePath"`
 	} `json:"movieFile"`
 }

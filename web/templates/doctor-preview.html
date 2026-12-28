@@ -7,9 +7,11 @@
     <section>
         <h2>{{.Finding.Title}}</h2>
         {{range .Lines}}<p>{{.}}</p>{{end}}
+        {{range .Discs}}<p><a href="/discs/disc?path={{.Path}}{{if .MovieID}}&amp;movie={{.MovieID}}{{else}}&amp;series={{.SeriesID}}{{end}}">convert {{.Path}}</a></p>{{end}}
         {{$id := .Finding.ID}}
         {{if .CanFix}}
         <input type="hidden" name="id" value="{{$id}}">
+        {{if .Picker}}<p><a href="/downloads/import?id={{$id}}">pick what each file is</a></p>{{end}}
         {{if .Choices}}
         <label class="check"><input type="radio" name="choice-{{$id}}" value=""{{if not .HasDefault}} checked{{end}}> leave it as it is</label>
         {{range .Choices}}<label class="check"><input type="radio" name="choice-{{$id}}" value="{{.Value}}"{{if .Default}} checked{{end}}> {{.Label}}</label>{{end}}

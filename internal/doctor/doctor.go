@@ -105,6 +105,7 @@ type (
 		Queue(context.Context) ([]arr.QueueRecord, error)
 		RemoveQueue(ctx context.Context, ids []int64, blocklist, skipRedownload bool) error
 		DownloadImports(context.Context, string) ([]arr.DownloadFile, error)
+		ListFolder(context.Context, string) ([]string, []string, error)
 		HistorySince(context.Context, time.Time) ([]arr.HistoryRecord, error)
 		DownloadCategories(context.Context) ([]string, error)
 		commander

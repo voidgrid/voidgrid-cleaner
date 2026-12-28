@@ -23,6 +23,8 @@ type DiscManager interface {
 	Series(context.Context) ([]arr.Series, error)
 	Episodes(context.Context, int64) ([]arr.Episode, error)
 	Submit(ctx context.Context, disc string, seriesID int64, picks []discs.Pick, set converter.Settings, replace bool) error
+	Movies(context.Context) ([]arr.Movie, error)
+	SubmitMovie(ctx context.Context, disc string, movieID int64, title int, set converter.Settings, replace bool) error
 }
 
 type discsPage struct {
@@ -39,6 +41,10 @@ type discPage struct {
 	SeriesID int64
 	Episodes []discEpisode
 	Defaults converter.Settings
+	Movie    bool
+	MovieID  int64
+	Movies   []arr.Movie
+	Main     int // the longest title, preselected for a movie
 }
 
 type discTitle struct {
@@ -79,6 +85,10 @@ func (s *Server) disc(w http.ResponseWriter, r *http.Request) {
 	}
 	d := &discPage{Path: r.URL.Query().Get("path"), Defaults: converter.Defaults}
 	d.SeriesID, _ = strconv.ParseInt(r.URL.Query().Get("series"), 10, 64)
+	d.MovieID, _ = strconv.ParseInt(r.URL.Query().Get("movie"), 10, 64)
+	if d.Movie = d.MovieID > 0 || r.URL.Query().Get("kind") == "movie"; d.Movie {
+		d.Defaults = converter.MovieDefaults
+	}
 	p := page{User: &u, Disc: d}
 	fail := func(what string, err error) {
 		log.Printf("web: disc: %s: %v", what, err)
@@ -101,6 +111,21 @@ func (s *Server) disc(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, t := range scan.Titles {
 		d.Titles = append(d.Titles, discTitle{t, fmt.Sprintf("%d:%02d:%02d", t.Seconds/3600, t.Seconds/60%60, t.Seconds%60)})
+	}
+	if d.Movie {
+		longest := 0
+		for _, t := range scan.Titles {
+			if t.Seconds > longest {
+				longest, d.Main = t.Seconds, t.Index
+			}
+		}
+		if d.Movies, err = s.Discs.Movies(r.Context()); err != nil {
+			fail("Couldn't list Radarr's movies", err)
+			return
+		}
+		slices.SortFunc(d.Movies, func(a, b arr.Movie) int { return strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)) })
+		render(w, http.StatusOK, "disc", p)
+		return
 	}
 	if d.Series, err = s.Discs.Series(r.Context()); err != nil {
 		fail("Couldn't list Sonarr's shows", err)
@@ -144,7 +169,12 @@ func (s *Server) convertDisc(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.PostForm.Get("path")
 	seriesID, _ := strconv.ParseInt(r.PostForm.Get("series"), 10, 64)
+	movieID, _ := strconv.ParseInt(r.PostForm.Get("movie"), 10, 64)
+	movie := r.PostForm.Get("kind") == "movie"
 	set := converter.Defaults
+	if movie {
+		set = converter.MovieDefaults
+	}
 	set.Quality, _ = strconv.Atoi(r.PostForm.Get("quality"))
 	set.MaxHeight, _ = strconv.Atoi(r.PostForm.Get("height"))
 	set.Audio = strings.ReplaceAll(r.PostForm.Get("audio"), " ", "")
@@ -167,7 +197,17 @@ func (s *Server) convertDisc(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	slices.SortFunc(picks, func(a, b discs.Pick) int { return a.Title - b.Title })
-	if err := s.Discs.Submit(r.Context(), path, seriesID, picks, set, r.PostForm.Get("replace") == "1"); err != nil {
+	replace := r.PostForm.Get("replace") == "1"
+	var err error
+	titles := len(picks)
+	if movie {
+		title, _ := strconv.Atoi(r.PostForm.Get("title"))
+		titles = 1
+		err = s.Discs.SubmitMovie(r.Context(), path, movieID, title, set, replace)
+	} else {
+		err = s.Discs.Submit(r.Context(), path, seriesID, picks, set, replace)
+	}
+	if err != nil {
 		if errors.Is(err, discs.ErrPick) {
 			http.Error(w, err.Error()+" (go back to change it)", http.StatusBadRequest)
 			return
@@ -176,6 +216,6 @@ func (s *Server) convertDisc(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "couldn't send it to the converter: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	s.DB.Audit(r.Context(), userFrom(r.Context()).Name, "convert disc", path, strconv.Itoa(len(picks))+" titles")
+	s.DB.Audit(r.Context(), userFrom(r.Context()).Name, "convert disc", path, strconv.Itoa(titles)+" titles")
 	http.Redirect(w, r, "/discs", http.StatusSeeOther)
 }

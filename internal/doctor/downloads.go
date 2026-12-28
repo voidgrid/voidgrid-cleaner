@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -31,6 +30,21 @@ const (
 	doBlocklistAgain = "blocklist-search"
 )
 
+const importLabel = "Import anyway"
+
+// ButtonLabel names a Discord button's action, or is "" if there's none such.
+func ButtonLabel(action string) string {
+	if action == doImport {
+		return importLabel
+	}
+	for _, c := range DownloadChoices {
+		if c.Value == action {
+			return c.Label
+		}
+	}
+	return ""
+}
+
 // DownloadChoices labels the actions, for Discord and the preview.
 var DownloadChoices = []Choice{
 	{Value: doRemoveDownload, Label: "Remove"},
@@ -40,7 +54,9 @@ var DownloadChoices = []Choice{
 
 // DownloadAlerter posts a stuck download to the tech alerts channel.
 type DownloadAlerter interface {
-	DownloadAlert(ctx context.Context, text string, findingID int64) error
+	// DownloadAlert posts with buttons; canImport adds Import anyway.
+	DownloadAlert(ctx context.Context, text string, findingID int64, canImport bool) error
+	DownloadNotice(ctx context.Context, text string) error
 }
 
 func isStuck(q arr.QueueRecord) bool {
@@ -170,7 +186,10 @@ func (d *Doctor) CheckDownloads(ctx context.Context) error {
 			found = append(found, storage.Finding{
 				Subject: app + ":" + key, Title: name, Severity: problem,
 				Detail: "Stuck in " + app + ": " + reason + " Release: " + g[0].Title,
-				Data:   encode(fixData{App: app, DownloadID: g[0].DownloadID, QueueIDs: ids, OldName: g[0].Title, NewName: reason, Blocked: slices.ContainsFunc(g, isBlocked), Failed: !slices.ContainsFunc(g, func(q arr.QueueRecord) bool { return !isFailed(q) })}),
+				Data: encode(fixData{
+					App: app, DownloadID: g[0].DownloadID, QueueIDs: ids, OldName: g[0].Title, NewName: reason, OutputPath: g[0].OutputPath, MovieID: g[0].MovieID, SeriesID: g[0].SeriesID,
+					Complete: !slices.ContainsFunc(g, func(q arr.QueueRecord) bool { return q.Sizeleft > 0 }), Blocked: slices.ContainsFunc(g, isBlocked), Failed: !slices.ContainsFunc(g, func(q arr.QueueRecord) bool { return !isFailed(q) }),
+				}),
 			})
 		}
 	}
@@ -187,16 +206,15 @@ func (d *Doctor) now() time.Time {
 	return time.Now()
 }
 
+// alertStuck acts on downloads that have been stuck long enough: junk is
+// removed, and the rest are posted to the admin channel once.
 func (d *Doctor) alertStuck(ctx context.Context) error {
-	if d.Alerts == nil {
-		return nil
-	}
 	open, err := d.DB.Findings(ctx, "open")
 	if err != nil {
 		return err
 	}
 	for _, f := range open {
-		if f.Kind != KindStuck || f.Alerted {
+		if f.Kind != KindStuck {
 			continue
 		}
 		var data fixData
@@ -209,8 +227,35 @@ func (d *Doctor) alertStuck(ctx context.Context) error {
 		if !data.Blocked && d.now().Sub(time.Unix(f.FirstSeen, 0)) < stuckFor {
 			continue
 		}
+		if f.Alerted && d.DryRun {
+			continue
+		}
+		why, err := d.junkReason(ctx, data)
+		if err != nil {
+			log.Printf("doctor: check download %q: %v", data.OldName, err) // still posted below
+		}
+		if why != "" && d.removeJunk(ctx, f, data, why) {
+			if d.Alerts != nil {
+				text := fmt.Sprintf("**Removed from %s: %s**\n%s%s. It's blocklisted and another is being searched for.\nRelease: `%s`", data.App, f.Title, strings.ToUpper(why[:1]), why[1:], data.OldName)
+				if err := d.Alerts.DownloadNotice(ctx, text); err != nil {
+					log.Printf("doctor: post removal: %v", err)
+				}
+			}
+			continue
+		}
+		if d.Alerts == nil || f.Alerted {
+			continue
+		}
 		text := fmt.Sprintf("**Stuck in %s: %s**\n%s\nRelease: `%s`\nManual import is on the downloads page.", data.App, f.Title, data.NewName, data.OldName)
-		if err := d.Alerts.DownloadAlert(ctx, text, f.ID); err != nil {
+		canImport := false
+		if why != "" {
+			text += "\nDry run: it would be removed, blocklisted and searched again, because " + why + "."
+		} else if files, err := d.arrFor(data.App).DownloadImports(ctx, data.DownloadID); err != nil {
+			log.Printf("doctor: list download %q: %v", data.OldName, err)
+		} else {
+			canImport, _ = importPlan(data, files)
+		}
+		if err := d.Alerts.DownloadAlert(ctx, text, f.ID, canImport); err != nil {
 			return err
 		}
 		if err := d.DB.MarkFindingAlerted(ctx, f.ID); err != nil {
@@ -246,12 +291,22 @@ func (d *Doctor) previewStuck(ctx context.Context, p *Preview, data fixData) err
 	if err != nil {
 		return err
 	}
-	if importable, lines := importPlan(data.App, files); importable {
-		p.Choices = append(p.Choices, Choice{Value: doImport, Label: "import as " + data.App + " identified it"})
-		p.Lines = append(p.Lines, lines...)
-	} else if len(files) > 0 {
-		p.Lines = append(p.Lines, data.App+" can't tell what some files are, so importing has to be done in "+data.App+".")
+	importable, lines := importPlan(data, files)
+	p.Lines = append(p.Lines, lines...)
+	if importable {
+		p.Choices = append(p.Choices, Choice{Value: doImport, Label: "import anyway, as " + data.App + " identified it"})
 	}
+	// Not finding them only means no link; the rest of the preview stands.
+	names, _, err := downloadFiles(ctx, d.arrFor(data.App), data.OutputPath)
+	if err != nil {
+		log.Printf("doctor: list download %q: %v", data.OldName, err)
+	}
+	for _, n := range discsIn(names) {
+		if notYet(data) == "" {
+			p.Discs = append(p.Discs, DiscLink{Path: n, MovieID: data.MovieID, SeriesID: data.SeriesID})
+		}
+	}
+	p.Picker = len(files) > 0 && notYet(data) == "" && !isDangerous(data.NewName)
 	p.Choices = append(p.Choices, DownloadChoices...)
 	p.Lines = append(p.Lines, "Blocklist stops this release being grabbed again; blocklist and search then looks for another.")
 	return nil
@@ -264,29 +319,11 @@ func (d *Doctor) arrFor(app string) ArrAPI {
 	return d.Radarr
 }
 
-// importPlan says whether every file has something to import to, and lists them.
-func importPlan(app string, files []arr.DownloadFile) (bool, []string) {
-	var videos int
-	var lines []string
-	for _, f := range files {
-		if !isVideoFile(f.Path) {
-			continue
-		}
-		videos++
-		if (app == appRadarr && f.Movie == nil) || (app == appSonarr && (f.Series == nil || len(f.Episodes) == 0)) {
-			return false, nil
-		}
-		line := "Would import " + path.Base(f.Path)
-		for _, r := range f.Rejections {
-			line += "; " + app + "'s concern: " + r.Reason
-		}
-		lines = append(lines, line)
-	}
-	return videos > 0, lines
-}
-
 func (d *Doctor) applyStuck(ctx context.Context, data fixData, choice string) (string, error) {
 	a := d.arrFor(data.App)
+	if strings.HasPrefix(choice, pickPrefix) {
+		return d.importPicked(ctx, a, data, choice)
+	}
 	var err error
 	switch choice {
 	case doRemoveDownload:
@@ -337,35 +374,4 @@ func inQueue(q []arr.QueueRecord, data fixData) bool {
 		}
 	}
 	return false
-}
-
-func (d *Doctor) importDownload(ctx context.Context, a ArrAPI, data fixData) error {
-	files, err := a.DownloadImports(ctx, data.DownloadID)
-	if err != nil {
-		return err
-	}
-	if ok, _ := importPlan(data.App, files); !ok {
-		return errors.New("not every file is identified any more")
-	}
-	var list []map[string]any
-	for _, f := range files {
-		if !isVideoFile(f.Path) {
-			continue
-		}
-		item := map[string]any{
-			"path": f.Path, "folderName": f.FolderName, "quality": f.Quality, "languages": f.Languages,
-			"releaseGroup": f.ReleaseGroup, "downloadId": data.DownloadID,
-		}
-		if data.App == appSonarr {
-			var eps []int64
-			for _, e := range f.Episodes {
-				eps = append(eps, e.ID)
-			}
-			item["seriesId"], item["episodeIds"] = f.Series.ID, eps
-		} else {
-			item["movieId"] = f.Movie.ID
-		}
-		list = append(list, item)
-	}
-	return d.runCommand(ctx, a, map[string]any{"name": "ManualImport", "importMode": "auto", "files": list})
 }

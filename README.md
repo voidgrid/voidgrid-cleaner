@@ -49,8 +49,7 @@ tags. `:beta` follows every tag, `:latest` only stable ones, and each tag
 | `VGC_DISCORD_PUBLIC_KEY` | for live deletion | | The Discord application's public key |
 | `VGC_DISCORD_CHANNEL` | for live deletion | | Channel ID for notifications |
 | `VGC_SEERR_DB` | no | | Turns on the doctor's "movie or show with no requester" section and its **assign** button. Set it to the path of Seerr's own SQLite file (`db.sqlite3`) **only if that file's folder is mounted into this container, writable**: shows are recorded straight into it. Unset, the section isn't there at all |
-| `VGC_CONVERTER_URL` | no | | The disc converter, e.g. `http://converter:8791`. With its token, turns on disc images |
-| `VGC_CONVERTER_TOKEN` | no | | A secret you make up, the same on both containers |
+| `VGC_CONVERTER_URL` | no | | The disc converter, e.g. `http://converter:8791`. Turns on disc images |
 | `VGC_TDARR_URL` | no | | Tdarr's web port, e.g. `http://tdarr:8265`. Turns on the doctor's Tdarr sections |
 | `VGC_TDARR_API_KEY` | no | | Tdarr API key (Tools → API keys), only if its authentication is on |
 | `VGC_PROWLARR_URL` | no | | Prowlarr's web port, e.g. `http://prowlarr:9696`. Turns on the doctor's switched-off indexers section; needs `VGC_PROWLARR_API_KEY` too |
@@ -81,7 +80,7 @@ Pick the example that matches what you want:
 Put voidgrid-cleaner on the same Docker network as Seerr so `VGC_SEERR_URL` can
 use Seerr's container name, and route the proxy to port `8790`. The separate
 stacks reach each other over a network you create once:
-`docker network create voidgrid-converter`. The converter publishes no port.
+`docker network create --internal voidgrid-converter`.
 Both images have a healthcheck on `/healthz`.
 
 ### Mounts
@@ -260,33 +259,56 @@ are kept. For an NZB the app deletes the files from the completed folder itself,
 
 Radarr and Sonarr forget what they grabbed when a movie or series is removed, so the app copies it on every doctor run.
 
+### Stuck downloads
+
+A download Radarr or Sonarr won't import is listed under **doctor → downloads**, and posted to the admin channel.
+
+- **Import anyway** imports it as Radarr or Sonarr identified it, over their objection (can't tell whether it's a sample,
+  matched by ID, not an upgrade and so on). It's offered when every file is identified and no two as the same thing.
+- **Pick what each file is** matches the files to a movie or episodes yourself, for an unexpected episode, unverified
+  scene numbering, a full season or a file that couldn't be parsed.
+- Nothing is imported while a download is unpacking, locked, short of free space or failed.
+- A finished download with **no video in it, no audio, or a dangerous or executable file** is removed, blocklisted and
+  searched for again, without asking. Disc images count as video. The files are looked at through Radarr and Sonarr, and
+  if they can't be seen nothing is removed. Until `VGC_DELETE_LIVE=true` it only says what it would remove. An archive
+  your downloader doesn't unpack counts as no video.
+
 ### Disc images
 
-**Doctor → discs** turns the titles on a TV disc image (`.iso`, `.img`) into episode files. It needs the converter, a
-second container (`ghcr.io/voidgrid/voidgrid-cleaner-converter`, HandBrake with Intel Quick Sync); see
+**Doctor → discs** turns the titles on a disc image (`.iso`, `.img`) or an
+unpacked disc (a `VIDEO_TS` or `BDMV` folder) into movie or episode files. It needs the
+converter, a second container (`ghcr.io/voidgrid/voidgrid-cleaner-converter`, HandBrake with Intel Quick Sync); see
 [the compose examples](#compose).
 
-Open a disc, choose the show, and say which title is which episode. Each picked title is encoded to 10-bit HEVC
-(quality 24, up to 1080p, AAC stereo, `eng,spa,jpn` audio and subtitles, all changeable per disc), gets
-`comment=<VGC_CONVERTER_TAG>` so a transcoder can leave it alone, and is imported by Sonarr. A file that comes out
-shorter or longer than its title is rejected. Episodes that already have a file are only replaced if you tick replace.
-The disc image is never changed. HDR isn't tone-mapped, and copy-protected discs can't be read.
+Open a disc and either choose the show and say which title is which episode, or say it is a movie and pick the movie
+(the longest title is preselected). Episodes are encoded to 10-bit HEVC at quality 24 and movies to 8-bit at 23, up to
+1080p, with AAC stereo and `eng,spa,jpn` audio and subtitles, all changeable per disc. Each file gets
+`comment=<VGC_CONVERTER_TAG>` so a transcoder can leave it alone, and is imported by Radarr or Sonarr, which then
+rescans it. A file that comes out shorter or longer than its title is rejected. Anything that already has a file is only
+replaced if you tick replace. The converter never changes the disc image. HDR isn't tone-mapped, and copy-protected
+discs can't be read.
 
 The converter's settings, all but the last required:
 
 | Variable | Meaning |
 | --- | --- |
-| `VGC_CONVERTER_TOKEN` | The same secret as voidgrid-cleaner's, e.g. from `openssl rand -hex 32` |
 | `VGC_CONVERTER_TAG` | Text put in each new file's `comment` tag |
 | `VGC_CONVERTER_INPUT` | Folders to look for disc images in, comma-separated |
-| `VGC_CONVERTER_OUTPUT` | Folder the new files go in, until Sonarr moves them |
+| `VGC_CONVERTER_OUTPUT` | Folder the new files go in, until Radarr or Sonarr moves them |
 | `VGC_CONVERTER_LISTEN` | Address it listens on; default `0.0.0.0:8791` |
+
+**The converter has no sign-in.** Put it on a private network that only voidgrid-cleaner joins, and publish no port:
+anything that can reach it can list your disc images and have them converted.
+
+A disc stuck in the download queue has a **convert** link on its doctor fix page, one per disc. Once every disc in
+that download has been imported, and nothing picked from it is waiting or failed, the download is removed, without a
+blocklist or a search (with `VGC_DELETE_LIVE=true`; this deletes the disc, and ends seeding for a torrent).
 
 The converter only reads the folders in `VGC_CONVERTER_INPUT` and only writes to `VGC_CONVERTER_OUTPUT`:
 
 - Mount the input folders read-only.
 - Create the output folder before the first start, writable by the converter's user (`1000:1000` in the examples).
-- Mount the output folder in the converter **at the same path Sonarr sees it**, or Sonarr can't import from it.
+- Mount the output folder in the converter **at the same path Radarr and Sonarr see it**, or they can't import from it.
   voidgrid-cleaner itself doesn't need it.
 - Give it `/dev/dri` and the render device's group.
 

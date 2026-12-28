@@ -4,7 +4,7 @@
 {{if .Off}}
 <p class="muted">no converter is set up: see disc images in the readme.</p>
 {{else}}
-<p class="muted">disc images the converter can see. open one to say which title is which episode. the image itself is never changed or deleted.</p>
+<p class="muted">disc images the converter can see. open one to say which title is the movie or which episode. the image itself is never changed or deleted.</p>
 {{if .Discs}}
 <table>
     <thead><tr><th>disc image</th><th>size</th></tr></thead>
@@ -19,7 +19,7 @@
 {{if .Jobs}}
 <h2>conversions</h2>
 <table>
-    <thead><tr><th>episode</th><th>from</th><th>state</th></tr></thead>
+    <thead><tr><th>what</th><th>from</th><th>state</th></tr></thead>
     <tbody>
     {{range .Jobs}}
     <tr>

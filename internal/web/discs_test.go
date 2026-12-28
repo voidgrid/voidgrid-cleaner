@@ -16,6 +16,8 @@ type fakeDiscs struct {
 	scanning bool
 	picks    []discs.Pick
 	set      converter.Settings
+	movie    int64
+	title    int
 }
 
 func (f *fakeDiscs) Discs(context.Context) ([]converter.Disc, error) {
@@ -39,6 +41,15 @@ func (f *fakeDiscs) Episodes(context.Context, int64) ([]arr.Episode, error) {
 
 func (f *fakeDiscs) Submit(_ context.Context, _ string, _ int64, p []discs.Pick, s converter.Settings, _ bool) error {
 	f.picks, f.set = p, s
+	return nil
+}
+
+func (f *fakeDiscs) Movies(context.Context) ([]arr.Movie, error) {
+	return []arr.Movie{{ID: 3, Title: "Film", Year: 1999}}, nil
+}
+
+func (f *fakeDiscs) SubmitMovie(_ context.Context, _ string, movie int64, title int, s converter.Settings, _ bool) error {
+	f.movie, f.title, f.set = movie, title, s
 	return nil
 }
 
@@ -70,5 +81,18 @@ func TestDiscPages(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || len(f.picks) != 1 || f.picks[0].Title != 3 || f.picks[0].Episodes[0] != 11 ||
 		f.set.Quality != 22 || f.set.MaxHeight != 720 || f.set.Audio != "eng,jpn" {
 		t.Fatalf("submit: %d, %+v, %+v", resp.StatusCode, f.picks, f.set)
+	}
+	b = body(t, get(t, c, app.URL+"/discs/disc?path=x.iso&movie=3"))
+	for _, want := range []string{`<option value="3" selected>Film (1999)`, `name="title" value="3" checked`, `value="23"`} {
+		if !strings.Contains(b, want) {
+			t.Errorf("movie disc page lacks %q", want)
+		}
+	}
+	resp = postForm(t, c, app.URL+"/discs/jobs", url.Values{
+		"path": {"x.iso"}, "kind": {"movie"}, "movie": {"3"}, "title": {"3"},
+		"quality": {"23"}, "height": {"1080"}, "audio": {"eng"}, "subs": {"eng"},
+	})
+	if resp.StatusCode != http.StatusSeeOther || f.movie != 3 || f.title != 3 || f.set.TenBit {
+		t.Fatalf("movie submit: %d, %+v", resp.StatusCode, f)
 	}
 }

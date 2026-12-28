@@ -24,10 +24,9 @@ func main() {
 
 func run() error {
 	s := &converter.Server{
-		Token: os.Getenv("VGC_CONVERTER_TOKEN"),
-		Tag:   os.Getenv("VGC_CONVERTER_TAG"),
-		Out:   os.Getenv("VGC_CONVERTER_OUTPUT"),
-		Run:   converter.Run,
+		Tag: os.Getenv("VGC_CONVERTER_TAG"),
+		Out: os.Getenv("VGC_CONVERTER_OUTPUT"),
+		Run: converter.Run,
 	}
 	for _, r := range strings.Split(os.Getenv("VGC_CONVERTER_INPUT"), ",") {
 		if r = strings.TrimSpace(r); r != "" {
@@ -37,8 +36,8 @@ func run() error {
 			s.Roots = append(s.Roots, r)
 		}
 	}
-	if s.Token == "" || s.Tag == "" || len(s.Roots) == 0 || !filepath.IsAbs(s.Out) {
-		return errors.New("VGC_CONVERTER_TOKEN, VGC_CONVERTER_TAG, VGC_CONVERTER_INPUT and VGC_CONVERTER_OUTPUT are required")
+	if s.Tag == "" || len(s.Roots) == 0 || !filepath.IsAbs(s.Out) {
+		return errors.New("VGC_CONVERTER_TAG, VGC_CONVERTER_INPUT and VGC_CONVERTER_OUTPUT are required")
 	}
 	addr := os.Getenv("VGC_CONVERTER_LISTEN")
 	if addr == "" {

@@ -168,7 +168,7 @@ func Verify(key ed25519.PublicKey, sigHex, timestamp string, body []byte, now ti
 
 // DownloadAlert posts a stuck download to the admin channel with buttons for
 // what can be done without choosing anything more.
-func (c *Client) DownloadAlert(ctx context.Context, text string, findingID int64) error {
+func (c *Client) DownloadAlert(ctx context.Context, text string, findingID int64, canImport bool) error {
 	if c.AdminChannel == "" {
 		return errors.New("discord: no admin channel set")
 	}
@@ -178,10 +178,21 @@ func (c *Client) DownloadAlert(ctx context.Context, text string, findingID int64
 		map[string]any{"type": 2, "style": 2, "label": "Blocklist only", "custom_id": downloadPrefix + id + ":blocklist"},
 		map[string]any{"type": 2, "style": 1, "label": "Blocklist and search", "custom_id": downloadPrefix + id + ":blocklist-search"},
 	}
+	if canImport {
+		row = append([]any{map[string]any{"type": 2, "style": 3, "label": "Import anyway", "custom_id": downloadPrefix + id + ":import"}}, row...)
+	}
 	return c.postTo(ctx, c.AdminChannel, map[string]any{
 		"content": text, "allowed_mentions": noMentions,
 		"components": []any{map[string]any{"type": 1, "components": row}},
 	})
+}
+
+// DownloadNotice tells the admin channel what was done about a download.
+func (c *Client) DownloadNotice(ctx context.Context, text string) error {
+	if c.AdminChannel == "" {
+		return errors.New("discord: no admin channel set")
+	}
+	return c.postTo(ctx, c.AdminChannel, map[string]any{"content": text, "allowed_mentions": noMentions})
 }
 
 // ParseDownload returns the finding and action a download button carries.

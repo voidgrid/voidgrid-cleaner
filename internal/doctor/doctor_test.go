@@ -37,6 +37,7 @@ type fakeArr struct {
 	history       []arr.HistoryRecord
 	categories    []string
 	imports       []arr.DownloadFile
+	folders       map[string][]string
 }
 
 func (f *fakeArr) RootFolders(context.Context) ([]arr.RootFolder, error) {
@@ -67,6 +68,10 @@ func (f *fakeArr) RemoveQueue(_ context.Context, ids []int64, blocklist, skip bo
 
 func (f *fakeArr) DownloadImports(context.Context, string) ([]arr.DownloadFile, error) {
 	return f.imports, nil
+}
+
+func (f *fakeArr) ListFolder(_ context.Context, dir string) ([]string, []string, error) {
+	return f.folders[dir], nil, nil
 }
 
 func (f *fakeArr) Command(_ context.Context, body map[string]any) (int64, error) {
@@ -368,8 +373,9 @@ func newWorld(t *testing.T) *world {
 	}
 	w := &world{root: root, seerr: &fakeSeerr{}}
 	w.radarr = &fakeRadarr{movies: []arr.Movie{{ID: 1, Title: "Film", Year: 2000, TmdbID: 100, Path: film, HasFile: true, QualityProfileID: 4, MovieFile: &struct {
+		ID           int64  `json:"id"`
 		RelativePath string `json:"relativePath"`
-	}{"Film.mkv"}}}}
+	}{0, "Film.mkv"}}}}
 	w.radarr.state.roots = []arr.RootFolder{{Path: root}}
 	w.radarr.state.settings.RecycleBin = "/bin"
 	w.sonarr = &fakeSonarr{}
@@ -1702,9 +1708,18 @@ func TestOtherHealthIsReportedWithItsLink(t *testing.T) {
 	}
 }
 
-type fakeAlerts struct{ posted []string }
+type fakeAlerts struct {
+	posted, notices []string
+	importable      []bool
+}
 
-func (f *fakeAlerts) DownloadAlert(_ context.Context, text string, id int64) error {
+func (f *fakeAlerts) DownloadNotice(_ context.Context, text string) error {
+	f.notices = append(f.notices, text)
+	return nil
+}
+
+func (f *fakeAlerts) DownloadAlert(_ context.Context, text string, id int64, canImport bool) error {
+	f.importable = append(f.importable, canImport)
 	f.posted = append(f.posted, fmt.Sprintf("%d %s", id, text))
 	return nil
 }
@@ -2306,8 +2321,9 @@ func TestMissingMountHoldsOnlyItsOwnFindings(t *testing.T) {
 		}
 	}
 	w.radarr.movies = append(w.radarr.movies, arr.Movie{ID: 2, Title: "Other", Year: 2001, TmdbID: 200, Path: other, HasFile: true, MovieFile: &struct {
+		ID           int64  `json:"id"`
 		RelativePath string `json:"relativePath"`
-	}{"Other.mkv"}})
+	}{0, "Other.mkv"}})
 	w.radarr.state.roots = append(w.radarr.state.roots, arr.RootFolder{Path: root2})
 	w.plex.secs[0].Location = append(w.plex.secs[0].Location, struct {
 		Path string `json:"path"`

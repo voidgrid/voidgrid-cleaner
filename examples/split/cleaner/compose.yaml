@@ -35,10 +35,8 @@ services:
       # VGC_SABNZBD_URL: http://sabnzbd:8080
       # VGC_SABNZBD_API_KEY: CHANGEME
       # VGC_SABNZBD_COMPLETE_DIR: /data/sab/complete
-      # Disc images on the doctor page. The token is any long random string
-      # (openssl rand -hex 32), the same on both containers:
+      # Disc images on the doctor page:
       VGC_CONVERTER_URL: http://converter:8791
-      VGC_CONVERTER_TOKEN: CHANGEME
       # Deletion is a dry run until these are set:
       # VGC_DISCORD_BOT_TOKEN: CHANGEME
       # VGC_DISCORD_PUBLIC_KEY: CHANGEME
@@ -50,6 +48,7 @@ services:
       - /srv/torrents:/srv/torrents:ro  # each downloader's folder, read-only, so its size is reported
 
 networks:
-  # Shared by the two stacks. Create it once: docker network create voidgrid-converter
+  # The converter has no sign-in, so only these two stacks may join this network.
+  # Create it once: docker network create --internal voidgrid-converter
   voidgrid-converter:
     external: true

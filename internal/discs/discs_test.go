@@ -2,8 +2,11 @@ package discs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,9 +22,13 @@ type fake struct {
 	imports  bool // whether Sonarr really imports
 	imported bool
 	command  map[string]any
+	commands []string
+	queue    []arr.QueueRecord
+	removed  []string
+	discs    []converter.Disc
 }
 
-func (f *fake) Discs(context.Context) ([]converter.Disc, error) { return nil, nil }
+func (f *fake) Discs(context.Context) ([]converter.Disc, error) { return f.discs, nil }
 func (f *fake) Scan(context.Context, string) (converter.Scan, error) {
 	return converter.Scan{Titles: []converter.Title{
 		{Index: 1, Seconds: 1300, Height: 480, Audio: []string{"eng"}},
@@ -59,12 +66,39 @@ func (f *fake) FolderImports(context.Context, int64, string) ([]arr.DownloadFile
 }
 
 func (f *fake) Command(_ context.Context, c map[string]any) (int64, error) {
-	f.command, f.imported = c, f.imports
+	f.commands = append(f.commands, c["name"].(string))
+	if c["name"] == "ManualImport" {
+		f.command, f.imported = c, f.imports
+	}
 	return 1, nil
 }
 
 func (f *fake) CommandStatus(context.Context, int64) (string, string, error) {
 	return "completed", "", nil
+}
+
+func (f *fake) Queue(context.Context) ([]arr.QueueRecord, error) { return f.queue, nil }
+func (f *fake) RemoveQueue(_ context.Context, ids []int64, blocklist, skip bool) error {
+	f.removed = append(f.removed, fmt.Sprint(ids, blocklist, skip))
+	return nil
+}
+
+type fakeRadarr struct{ *fake }
+
+func (f fakeRadarr) Movies(context.Context) ([]arr.Movie, error) {
+	return []arr.Movie{{ID: 3, Title: "Film", Year: 1999}}, nil
+}
+
+func (f fakeRadarr) Movie(context.Context, int64) (arr.Movie, error) {
+	m := arr.Movie{ID: 3}
+	if f.imported {
+		_ = json.Unmarshal([]byte(`{"movieFile":{"id":9}}`), &m)
+	}
+	return m, nil
+}
+
+func (f fakeRadarr) FolderImports(context.Context, int64, string) ([]arr.DownloadFile, error) {
+	return []arr.DownloadFile{{Path: f.status.Output}}, nil
 }
 
 func setup(t *testing.T) (*Manager, *fake) {
@@ -78,7 +112,7 @@ func setup(t *testing.T) (*Manager, *fake) {
 		t.Fatal(err)
 	}
 	f := &fake{imports: true}
-	return &Manager{DB: db, Converter: f, Sonarr: f, Wait: time.Millisecond}, f
+	return &Manager{DB: db, Converter: f, Sonarr: f, Radarr: fakeRadarr{f}, Wait: time.Millisecond}, f
 }
 
 func states(t *testing.T, m *Manager) []string {
@@ -143,5 +177,32 @@ func TestTick(t *testing.T) {
 		if got := states(t, m); len(got) != 1 || got[0] != c.want {
 			t.Errorf("%s: %v, want %s", name, got, c.want)
 		}
+	}
+}
+
+// A stuck download goes once every disc in it is imported, and not before.
+func TestStuckDownloadRemovedAfterEveryDisc(t *testing.T) {
+	m, f := setup(t)
+	ctx := context.Background()
+	f.queue = []arr.QueueRecord{{ID: 4, DownloadID: "D1", OutputPath: "/dl/Film"}}
+	f.discs = []converter.Disc{{Path: "/dl/Film/d1.iso"}, {Path: "/dl/Film/d2.iso"}, {Path: "/dl/Film Two/x.iso"}}
+	f.status = converter.Status{State: converter.Done, Output: "/o/a/x.mkv"}
+	convert := func(disc string) {
+		f.imported = false
+		if err := m.SubmitMovie(ctx, disc, 3, 1, converter.MovieDefaults, false); err != nil {
+			t.Fatal(err)
+		}
+		m.Tick(ctx)
+	}
+	convert("/dl/Film/d1.iso")
+	if len(f.removed) != 0 {
+		t.Fatalf("removed with a disc left: %v", f.removed)
+	}
+	convert("/dl/Film/d2.iso")
+	if len(f.removed) != 1 || f.removed[0] != "[4] false true" || !slices.Contains(f.commands, "RescanMovie") {
+		t.Fatalf("%v %v %v", f.removed, f.commands, states(t, m))
+	}
+	if f.jobs[0].TenBit || f.jobs[0].Quality != 23 {
+		t.Fatalf("movie settings: %+v", f.jobs[0].Settings)
 	}
 }

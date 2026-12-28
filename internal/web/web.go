@@ -50,6 +50,8 @@ type Server struct {
 	DiscordAdminChannel string
 	// Discs converts disc images; nil without a converter.
 	Discs DiscManager
+	// Importer matches a stuck download's files by hand.
+	Importer Importer
 	// Downloads reads the download queues.
 	Downloads DownloadLister
 	// Space reports disks and the space-based queue for the settings page.
@@ -107,6 +109,7 @@ type page struct {
 	Admin      *adminPage
 	Discs      *discsPage
 	Disc       *discPage
+	Import     *importPage
 	Episodes   *episodesPage
 	// LabelRows and CollectionRows are the labels and collections pages.
 	LabelRows      []storage.LabelRow
@@ -127,7 +130,7 @@ var menu = map[string]struct{ group, tab string }{
 	"library":   {"library", "library"}, "episodes": {"library", "library"},
 	"labels": {"library", "labels"}, "collections": {"library", "collections"},
 	"doctor": {"doctor", "doctor"}, "doctor-preview": {"doctor", "doctor"},
-	"downloads": {"doctor", "downloads"}, "discs": {"doctor", "discs"}, "disc": {"doctor", "discs"}, "sync": {"doctor", "sync"}, "log": {"doctor", "log"},
+	"downloads": {"doctor", "downloads"}, "import": {"doctor", "downloads"}, "discs": {"doctor", "discs"}, "disc": {"doctor", "discs"}, "sync": {"doctor", "sync"}, "log": {"doctor", "log"},
 	"settings": {"settings", "settings"}, "libraries": {"settings", "libraries"}, "users": {"settings", "users"},
 }
 
@@ -339,7 +342,7 @@ func init() {
 		"fixable": doctor.Fixable,
 		"gb":      func(b int64) string { return strconv.FormatFloat(float64(b)/(1<<30), 'f', 1, 64) + " GB" },
 	}
-	for _, name := range []string{"login", "home", "sync", "library", "libraries", "users", "settings", "ephemeral", "doctor", "doctor-preview", "log", "downloads", "admin", "episodes", "labels", "collections", "discs", "disc"} {
+	for _, name := range []string{"login", "home", "sync", "library", "libraries", "users", "settings", "ephemeral", "doctor", "doctor-preview", "log", "downloads", "admin", "episodes", "labels", "collections", "discs", "disc", "import"} {
 		pages[name] = template.Must(template.New("layout").Funcs(funcs).ParseFS(webassets.FS, "templates/layout.html", "templates/"+name+".html"))
 	}
 }
@@ -400,6 +403,8 @@ func (s *Server) Router() http.Handler {
 			r.Post("/doctor/{id}/open", s.setFinding("open"))
 			r.Get("/log", s.auditLog)
 			r.Get("/downloads", s.downloads)
+			r.Get("/downloads/import", s.importForm)
+			r.Post("/downloads/import", s.importPicks)
 			r.Get("/discs", s.discsList)
 			r.Get("/discs/disc", s.disc)
 			r.Post("/discs/jobs", s.convertDisc)
@@ -1013,6 +1018,9 @@ func (s *Server) doctorPreview(w http.ResponseWriter, r *http.Request) {
 			log.Printf("web: preview: %v", err)
 			pv = doctor.Preview{Finding: f, Lines: []string{"Couldn't build a preview, so this can't be fixed right now: " + err.Error()}}
 		}
+		if s.Discs == nil {
+			pv.Discs = nil
+		}
 		p.Previews = append(p.Previews, pv)
 	}
 	if len(p.Previews) == 0 {
@@ -1197,12 +1205,7 @@ func (s *Server) downloadButton(r *http.Request, reply func(any), private func(s
 		private("Only an admin whose Discord account is linked on the users page can do that.")
 		return
 	}
-	label := ""
-	for _, c := range doctor.DownloadChoices {
-		if c.Value == action {
-			label = c.Label
-		}
-	}
+	label := doctor.ButtonLabel(action)
 	f, found, err := s.DB.Finding(r.Context(), findingID)
 	if err != nil {
 		log.Printf("web: finding: %v", err)

@@ -24,6 +24,7 @@ type QueueRecord struct {
 	Size                  float64 `json:"size"`
 	Sizeleft              float64 `json:"sizeleft"`
 	DownloadClient        string  `json:"downloadClient"`
+	OutputPath            string  `json:"outputPath"` // where the finished download is
 	StatusMessages        []struct {
 		Title    string   `json:"title"`
 		Messages []string `json:"messages"`
@@ -99,6 +100,14 @@ func (s *Sonarr) FolderImports(ctx context.Context, seriesID int64, folder strin
 	q := url.Values{"seriesId": {id(seriesID)}, "folder": {folder}, "filterExistingFiles": {"false"}}
 	var out []DownloadFile
 	err := s.call(ctx, http.MethodGet, "/api/v3/manualimport?"+q.Encode(), nil, &out)
+	return out, err
+}
+
+// FolderImports lists a folder's files for a manual import into a movie.
+func (r *Radarr) FolderImports(ctx context.Context, movieID int64, folder string) ([]DownloadFile, error) {
+	q := url.Values{"movieId": {id(movieID)}, "folder": {folder}, "filterExistingFiles": {"false"}}
+	var out []DownloadFile
+	err := r.call(ctx, http.MethodGet, "/api/v3/manualimport?"+q.Encode(), nil, &out)
 	return out, err
 }
 

@@ -18,9 +18,8 @@ services:
       - "105"  # the group of the render device: stat -c %g /dev/dri/renderD128
     environment:
       TZ: Etc/UTC
-      VGC_CONVERTER_TOKEN: CHANGEME  # the same as voidgrid-cleaner's
       VGC_CONVERTER_TAG: processed  # goes in each file's comment; your transcoder can skip on it
-      VGC_CONVERTER_INPUT: /srv/media/tv,/srv/torrents  # where disc images are
+      VGC_CONVERTER_INPUT: /srv/media/tv,/srv/torrents  # where disc images are, movie downloads too
       VGC_CONVERTER_OUTPUT: /srv/torrents/converted  # Sonarr must see this at the same path
     volumes:
       - /srv/media/tv:/srv/media/tv:ro
@@ -28,6 +27,7 @@ services:
       - /srv/torrents/converted:/srv/torrents/converted
 
 networks:
-  # Shared by the two stacks. Create it once: docker network create voidgrid-converter
+  # The converter has no sign-in, so only these two stacks may join this network.
+  # Create it once: docker network create --internal voidgrid-converter
   voidgrid-converter:
     external: true

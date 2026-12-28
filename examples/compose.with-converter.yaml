@@ -7,6 +7,9 @@ services:
     restart: unless-stopped
     ports:
       - "8790:8790"
+    networks:
+      - default
+      - converter
     environment:
       TZ: Etc/UTC
       VGC_SEERR_URL: http://seerr:5055
@@ -33,10 +36,8 @@ services:
       # VGC_SABNZBD_URL: http://sabnzbd:8080
       # VGC_SABNZBD_API_KEY: CHANGEME
       # VGC_SABNZBD_COMPLETE_DIR: /data/sab/complete
-      # Disc images on the doctor page. The token is any long random string
-      # (openssl rand -hex 32), the same on both containers:
+      # Disc images on the doctor page:
       VGC_CONVERTER_URL: http://converter:8791
-      VGC_CONVERTER_TOKEN: CHANGEME
       # Deletion is a dry run until these are set:
       # VGC_DISCORD_BOT_TOKEN: CHANGEME
       # VGC_DISCORD_PUBLIC_KEY: CHANGEME
@@ -47,13 +48,15 @@ services:
       - /srv/media:/srv/media  # same path Radarr, Sonarr and Plex use, for the doctor's disk checks
       - /srv/torrents:/srv/torrents:ro  # each downloader's folder, read-only, so its size is reported
 
-  # Makes episodes out of disc images. Needs an Intel GPU. No ports: only
-  # voidgrid-cleaner talks to it. Create the output folder first, owned by the
+  # Makes episodes out of disc images. Needs an Intel GPU. It has no sign-in, so
+  # it gets no ports and a private network only voidgrid-cleaner joins. Create the output folder first, owned by the
   # user below, or Docker creates it as root:
   #   install -d -o 1000 -g 1000 /srv/torrents/converted
   converter:
     image: ghcr.io/voidgrid/voidgrid-cleaner-converter:beta
     restart: unless-stopped
+    networks:
+      - converter
     user: "1000:1000"
     devices:
       - /dev/dri:/dev/dri
@@ -62,11 +65,15 @@ services:
       - "105"  # the group of the render device: stat -c %g /dev/dri/renderD128
     environment:
       TZ: Etc/UTC
-      VGC_CONVERTER_TOKEN: CHANGEME  # the same as voidgrid-cleaner's
       VGC_CONVERTER_TAG: processed  # goes in each file's comment; your transcoder can skip on it
-      VGC_CONVERTER_INPUT: /srv/media/tv,/srv/torrents  # where disc images are
+      VGC_CONVERTER_INPUT: /srv/media/tv,/srv/torrents  # where disc images are, movie downloads too
       VGC_CONVERTER_OUTPUT: /srv/torrents/converted  # Sonarr must see this at the same path
     volumes:
       - /srv/media/tv:/srv/media/tv:ro
       - /srv/torrents:/srv/torrents:ro
       - /srv/torrents/converted:/srv/torrents/converted
+
+networks:
+  # Private: nothing else joins it, and it has no way out.
+  converter:
+    internal: true

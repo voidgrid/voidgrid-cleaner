@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -31,6 +32,20 @@ type Sonarr interface {
 	Series(context.Context) ([]arr.Series, error)
 	Episodes(context.Context, int64) ([]arr.Episode, error)
 	FolderImports(context.Context, int64, string) ([]arr.DownloadFile, error)
+	arrCommon
+}
+
+// Radarr is what an import needs of Radarr.
+type Radarr interface {
+	Movies(context.Context) ([]arr.Movie, error)
+	Movie(context.Context, int64) (arr.Movie, error)
+	FolderImports(context.Context, int64, string) ([]arr.DownloadFile, error)
+	arrCommon
+}
+
+type arrCommon interface {
+	Queue(context.Context) ([]arr.QueueRecord, error)
+	RemoveQueue(ctx context.Context, ids []int64, blocklist, skipRedownload bool) error
 	Command(context.Context, map[string]any) (int64, error)
 	CommandStatus(context.Context, int64) (string, string, error)
 }
@@ -40,6 +55,9 @@ type Manager struct {
 	DB        *storage.DB
 	Converter Converter
 	Sonarr    Sonarr
+	Radarr    Radarr
+	// DryRun keeps stuck downloads instead of removing them.
+	DryRun bool
 	// Wait is how often an import command is checked on.
 	Wait time.Duration
 }
@@ -102,6 +120,10 @@ func (m *Manager) Submit(ctx context.Context, disc string, seriesID int64, picks
 	for _, e := range eps {
 		byID[e.ID] = e
 	}
+	download, err := downloadOf(ctx, m.Sonarr, disc)
+	if err != nil {
+		return err
+	}
 	used := map[int64]bool{}
 	var jobs []converter.Job
 	var rows []storage.DiscJob
@@ -129,27 +151,17 @@ func (m *Manager) Submit(ctx context.Context, disc string, seriesID int64, picks
 				label += fmt.Sprintf("-E%02d", e.EpisodeNumber)
 			}
 		}
-		// Sonarr reads the quality from the name.
-		quality := "Bluray-1080p"
-		if title.Height <= 576 {
-			quality = "DVD"
-		}
-		s := set
-		// A title with none of the wanted languages keeps its audio rather than going silent.
-		if !slices.ContainsFunc(title.Audio, func(l string) bool { return slices.Contains(strings.Split(s.Audio, ","), l) }) {
-			s.Audio = "any"
-		}
-		b := make([]byte, 16)
-		if _, err := rand.Read(b); err != nil {
+		j, err := newJob(disc, title, label, set)
+		if err != nil {
 			return err
 		}
-		id := hex.EncodeToString(b)
-		jobs = append(jobs, converter.Job{
-			ID: id, Path: disc, Title: p.Title, Seconds: title.Seconds,
-			Name: converter.SafeName(label+" "+quality) + ".mkv", Settings: s,
-		})
-		rows = append(rows, storage.DiscJob{ID: id, Disc: disc, Title: p.Title, SeriesID: seriesID, EpisodeIDs: p.Episodes, Label: label})
+		jobs = append(jobs, j)
+		rows = append(rows, storage.DiscJob{ID: j.ID, Disc: disc, Title: p.Title, SeriesID: seriesID, DownloadID: download, EpisodeIDs: p.Episodes, Label: label})
 	}
+	return m.queue(ctx, jobs, rows)
+}
+
+func (m *Manager) queue(ctx context.Context, jobs []converter.Job, rows []storage.DiscJob) error {
 	for n, j := range jobs {
 		if err := m.DB.AddDiscJob(ctx, rows[n]); err != nil {
 			return err
@@ -162,6 +174,151 @@ func (m *Manager) Submit(ctx context.Context, disc string, seriesID int64, picks
 		}
 	}
 	return nil
+}
+
+// newJob makes the converter's job for a title. The quality goes in the name,
+// which is where Radarr and Sonarr read it from.
+func newJob(disc string, title converter.Title, label string, set converter.Settings) (converter.Job, error) {
+	quality := "Bluray-1080p"
+	if title.Height <= 576 {
+		quality = "DVD"
+	}
+	// A title with none of the wanted languages keeps its audio rather than going silent.
+	if !slices.ContainsFunc(title.Audio, func(l string) bool { return slices.Contains(strings.Split(set.Audio, ","), l) }) {
+		set.Audio = "any"
+	}
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return converter.Job{}, err
+	}
+	return converter.Job{
+		ID: hex.EncodeToString(b), Path: disc, Title: title.Index, Seconds: title.Seconds,
+		Name: converter.SafeName(label+" "+quality) + ".mkv", Settings: set,
+	}, nil
+}
+
+// SubmitMovie queues one title of a disc as a movie.
+func (m *Manager) SubmitMovie(ctx context.Context, disc string, movieID int64, title int, set converter.Settings, replace bool) error {
+	scan, err := m.Converter.Scan(ctx, disc)
+	if err != nil {
+		return err
+	}
+	if scan.Scanning {
+		return pickError("the disc is still being read; try again in a moment")
+	}
+	t := slices.IndexFunc(scan.Titles, func(t converter.Title) bool { return t.Index == title })
+	if t < 0 {
+		return pickError("pick a title on the disc")
+	}
+	movies, err := m.Radarr.Movies(ctx)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(movies, func(mv arr.Movie) bool { return mv.ID == movieID })
+	if i < 0 {
+		return pickError("pick the movie it is")
+	}
+	if movies[i].HasFile && !replace {
+		return pickError("%s already has a file; tick replace to overwrite it", movies[i].Title)
+	}
+	download, err := downloadOf(ctx, m.Radarr, disc)
+	if err != nil {
+		return err
+	}
+	label := fmt.Sprintf("%s (%d)", movies[i].Title, movies[i].Year)
+	j, err := newJob(disc, scan.Titles[t], label, set)
+	if err != nil {
+		return err
+	}
+	return m.queue(ctx, []converter.Job{j}, []storage.DiscJob{{ID: j.ID, Disc: disc, Title: title, MovieID: movieID, DownloadID: download, Label: label}})
+}
+
+// Movies lists Radarr's movies.
+func (m *Manager) Movies(ctx context.Context) ([]arr.Movie, error) { return m.Radarr.Movies(ctx) }
+
+func within(p, folder string) bool {
+	folder = strings.TrimSuffix(folder, "/")
+	return folder != "" && (p == folder || strings.HasPrefix(p, folder+"/"))
+}
+
+// downloadOf is the download a disc image is part of, or "" if it isn't in the queue.
+func downloadOf(ctx context.Context, a arrCommon, disc string) (string, error) {
+	queue, err := a.Queue(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, q := range queue {
+		if q.DownloadID != "" && within(disc, q.OutputPath) {
+			return q.DownloadID, nil
+		}
+	}
+	return "", nil
+}
+
+// finishDownload removes the stuck download a job's disc came from, without a
+// blocklist or a search, once every disc in it has been imported and nothing
+// from it is waiting or failed. It returns what to say about it.
+func (m *Manager) finishDownload(ctx context.Context, j storage.DiscJob) (string, error) {
+	if j.DownloadID == "" {
+		return "", nil
+	}
+	var a arrCommon = m.Sonarr
+	if j.MovieID > 0 {
+		a = m.Radarr
+	}
+	jobs, err := m.DB.DiscJobs(ctx, 1000)
+	if err != nil {
+		return "", err
+	}
+	// A title tried again counts by its newest try.
+	latest := map[string]storage.DiscJob{}
+	for _, o := range jobs {
+		if o.DownloadID != j.DownloadID {
+			continue
+		}
+		key := fmt.Sprint(o.Disc, "|", o.Title)
+		if prev, ok := latest[key]; !ok || o.CreatedAt > prev.CreatedAt || (o.CreatedAt == prev.CreatedAt && o.State == storage.DiscDone) {
+			latest[key] = o
+		}
+	}
+	imported := map[string]bool{}
+	for _, o := range latest {
+		if o.State != storage.DiscDone {
+			return "download kept: not everything picked from it is imported", nil
+		}
+		imported[o.Disc] = true
+	}
+	queue, err := a.Queue(ctx)
+	if err != nil {
+		return "", err
+	}
+	var ids []int64
+	var output string
+	for _, q := range queue {
+		if q.DownloadID == j.DownloadID {
+			ids, output = append(ids, q.ID), q.OutputPath
+		}
+	}
+	if len(ids) == 0 {
+		return "", nil
+	}
+	discs, err := m.Converter.Discs(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, d := range discs {
+		if within(d.Path, output) && !imported[d.Path] {
+			return "download kept: it has a disc with nothing imported yet", nil
+		}
+	}
+	if m.DryRun {
+		return "dry run: the download would be removed", nil
+	}
+	if err := a.RemoveQueue(ctx, ids, false, true); err != nil {
+		return "", err
+	}
+	m.DB.Audit(ctx, "discs", "removed download", j.Label, "imported from its disc images; no blocklist, no search")
+	return "download removed", nil
 }
 
 // Loop follows jobs until ctx ends.
@@ -202,6 +359,12 @@ func (m *Manager) Tick(ctx context.Context) {
 			}
 			m.set(ctx, j.ID, storage.DiscDone, 100, "")
 			m.DB.Audit(ctx, "discs", "import from disc", j.Label, j.Disc)
+			note, err := m.afterImport(ctx, j)
+			if err != nil {
+				log.Printf("discs: after import of %s: %v", j.Label, err)
+				note = "imported; the download was left: " + err.Error()
+			}
+			m.set(ctx, j.ID, storage.DiscDone, 100, note)
 		default:
 			m.set(ctx, j.ID, storage.DiscConverting, st.Percent, "")
 		}
@@ -228,47 +391,34 @@ func (m *Manager) set(ctx context.Context, id, state string, percent int, msg st
 	}
 }
 
-// importFile has Sonarr import the file as the job's episodes, and checks that it did.
-func (m *Manager) importFile(ctx context.Context, j storage.DiscJob, output string) error {
-	files, err := m.Sonarr.FolderImports(ctx, j.SeriesID, output[:strings.LastIndex(output, "/")])
-	if err != nil {
-		return err
+// afterImport has the movie or show rescanned, then finishes the download.
+func (m *Manager) afterImport(ctx context.Context, j storage.DiscJob) (string, error) {
+	a, rescan := arrCommon(m.Sonarr), map[string]any{"name": "RescanSeries", "seriesId": j.SeriesID}
+	if j.MovieID > 0 {
+		a, rescan = m.Radarr, map[string]any{"name": "RescanMovie", "movieId": j.MovieID}
 	}
-	i := slices.IndexFunc(files, func(f arr.DownloadFile) bool { return f.Path == output })
-	if i < 0 {
-		return errors.New("the file isn't visible to Sonarr, which needs the converter's output folder at the same path")
+	if err := m.run(ctx, a, rescan); err != nil {
+		return "", err
 	}
-	before, err := m.fileIDs(ctx, j)
-	if err != nil {
-		return err
-	}
-	id, err := m.Sonarr.Command(ctx, map[string]any{"name": "ManualImport", "importMode": "move", "files": []map[string]any{{
-		"path": output, "seriesId": j.SeriesID, "episodeIds": j.EpisodeIDs,
-		"quality": files[i].Quality, "languages": files[i].Languages,
-	}}})
+	return m.finishDownload(ctx, j)
+}
+
+// run starts a command and waits for it to complete.
+func (m *Manager) run(ctx context.Context, a arrCommon, body map[string]any) error {
+	id, err := a.Command(ctx, body)
 	if err != nil {
 		return err
 	}
 	for range 100 {
-		status, msg, err := m.Sonarr.CommandStatus(ctx, id)
+		status, msg, err := a.CommandStatus(ctx, id)
 		if err != nil {
 			return err
 		}
 		switch status {
 		case "completed":
-			// Sonarr calls the command completed even when it imported nothing.
-			after, err := m.fileIDs(ctx, j)
-			if err != nil {
-				return err
-			}
-			for _, e := range j.EpisodeIDs {
-				if after[e] == 0 || after[e] == before[e] {
-					return errors.New("nothing was imported; Sonarr's log says why")
-				}
-			}
 			return nil
 		case "failed", "aborted", "cancelled", "orphaned":
-			return fmt.Errorf("the import failed in Sonarr: %s", msg)
+			return fmt.Errorf("%v failed: %s", body["name"], msg)
 		}
 		select {
 		case <-ctx.Done():
@@ -276,14 +426,72 @@ func (m *Manager) importFile(ctx context.Context, j storage.DiscJob, output stri
 		case <-time.After(m.Wait):
 		}
 	}
-	return errors.New("the import didn't finish in Sonarr in time")
+	return fmt.Errorf("%v didn't finish in time", body["name"])
 }
 
+// importFile has Radarr or Sonarr import the file, and checks that it did: the
+// command completes even when nothing was imported.
+func (m *Manager) importFile(ctx context.Context, j storage.DiscJob, output string) error {
+	folder := path.Dir(output)
+	var a arrCommon = m.Sonarr
+	var files []arr.DownloadFile
+	var err error
+	if j.MovieID > 0 {
+		a = m.Radarr
+		files, err = m.Radarr.FolderImports(ctx, j.MovieID, folder)
+	} else {
+		files, err = m.Sonarr.FolderImports(ctx, j.SeriesID, folder)
+	}
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(files, func(f arr.DownloadFile) bool { return f.Path == output })
+	if i < 0 {
+		return errors.New("the file isn't visible to the importer, which needs the converter's output folder at the same path")
+	}
+	before, err := m.fileIDs(ctx, j)
+	if err != nil {
+		return err
+	}
+	item := map[string]any{"path": output, "quality": files[i].Quality, "languages": files[i].Languages}
+	if j.MovieID > 0 {
+		item["movieId"] = j.MovieID
+	} else {
+		item["seriesId"], item["episodeIds"] = j.SeriesID, j.EpisodeIDs
+	}
+	if err := m.run(ctx, a, map[string]any{"name": "ManualImport", "importMode": "move", "files": []map[string]any{item}}); err != nil {
+		return err
+	}
+	after, err := m.fileIDs(ctx, j)
+	if err != nil {
+		return err
+	}
+	for key := range after {
+		if after[key] == 0 || after[key] == before[key] {
+			return errors.New("nothing was imported; the log in Radarr or Sonarr says why")
+		}
+	}
+	return nil
+}
+
+// fileIDs is the file each thing the job is for has now: 0 for none.
 func (m *Manager) fileIDs(ctx context.Context, j storage.DiscJob) (map[int64]int64, error) {
-	eps, err := m.Sonarr.Episodes(ctx, j.SeriesID)
 	out := map[int64]int64{}
+	if j.MovieID > 0 {
+		mv, err := m.Radarr.Movie(ctx, j.MovieID)
+		out[j.MovieID] = 0
+		if mv.MovieFile != nil {
+			out[j.MovieID] = mv.MovieFile.ID
+		}
+		return out, err
+	}
+	eps, err := m.Sonarr.Episodes(ctx, j.SeriesID)
+	all := map[int64]int64{}
 	for _, e := range eps {
-		out[e.ID] = e.EpisodeFileID
+		all[e.ID] = e.EpisodeFileID
+	}
+	for _, id := range j.EpisodeIDs {
+		out[id] = all[id]
 	}
 	return out, err
 }

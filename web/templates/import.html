@@ -1,0 +1,55 @@
+{{define "content"}}
+<h1>pick what each file is</h1>
+{{with .Import}}
+<p>{{.Title}}<br><span class="muted">{{.Release}}</span></p>
+<p class="muted">{{.App}} says: {{.Reason}}</p>
+{{if .Blocked}}
+<p>this download can't be imported: {{.Blocked}}.</p>
+{{else if .Files}}
+{{if .Series}}
+<form method="get" action="/downloads/import">
+    <input type="hidden" name="id" value="{{.ID}}">
+    <label>show
+        <select name="series">
+            <option value="">choose a show</option>
+            {{$cur := .SeriesID}}{{range .Series}}<option value="{{.ID}}"{{if eq .ID $cur}} selected{{end}}>{{.Label}}</option>{{end}}
+        </select>
+    </label>
+    <button type="submit">list episodes</button>
+</form>
+{{end}}
+{{if or .Movies .Episodes}}
+<form method="post" action="/downloads/import">
+    <input type="hidden" name="id" value="{{.ID}}">
+    <input type="hidden" name="series" value="{{.SeriesID}}">
+    <table>
+        <thead><tr><th>file</th><th>{{if .Movies}}movie{{else}}episode</th><th>also{{end}}</th></tr></thead>
+        <tbody>
+        {{range $i, $f := .Files}}
+        <tr>
+            <td>{{$f.Name}}{{if $f.Concern}}<br><span class="muted">{{$f.Concern}}</span>{{end}}</td>
+            {{if $f.Never}}
+            <td colspan="2" class="muted">won't import: {{$f.Never}}</td>
+            {{else}}
+            <input type="hidden" name="path_{{$i}}" value="{{$f.Path}}">
+            {{if $.Import.Movies}}
+            <td><select name="movie_{{$i}}" aria-label="movie for {{$f.Name}}"><option value="">skip</option>{{range $.Import.Movies}}<option value="{{.ID}}"{{if eq .ID $f.MovieID}} selected{{end}}>{{.Label}}</option>{{end}}</select></td>
+            {{else}}
+            <td><select name="ep_{{$i}}" aria-label="episode for {{$f.Name}}"><option value="">skip</option>{{range $.Import.Episodes}}<option value="{{.ID}}"{{if eq .ID $f.First}} selected{{end}}>{{.Label}}</option>{{end}}</select></td>
+            <td><select name="also_{{$i}}" aria-label="second episode for {{$f.Name}}"><option value="">none</option>{{range $.Import.Episodes}}<option value="{{.ID}}"{{if eq .ID $f.Second}} selected{{end}}>{{.Label}}</option>{{end}}</select></td>
+            {{end}}
+            {{end}}
+        </tr>
+        {{end}}
+        </tbody>
+    </table>
+    <p class="muted">skipped files are left in the download. importing replaces a file that's already there.</p>
+    <button type="submit">import anyway</button>
+</form>
+{{end}}
+{{else}}
+<p class="muted">{{.App}} lists no video files in this download.</p>
+{{end}}
+{{end}}
+<p><a href="/downloads">back to downloads</a></p>
+{{end}}

@@ -29,13 +29,17 @@ type Scan struct {
 // Settings is how a title is encoded.
 type Settings struct {
 	Quality   int    `json:"quality"` // constant quality; lower is better
+	TenBit    bool   `json:"tenBit"`
 	MaxHeight int    `json:"maxHeight"`
 	Audio     string `json:"audio"` // language codes, comma-separated, or "any"
 	Subs      string `json:"subs"`
 }
 
-// Defaults are Tdarr's TV settings.
-var Defaults = Settings{Quality: 24, MaxHeight: 1080, Audio: "eng,spa,jpn,und", Subs: "eng,spa,jpn"}
+// The defaults are Tdarr's settings for high-bitrate sources, which discs are.
+var (
+	Defaults      = Settings{Quality: 24, TenBit: true, MaxHeight: 1080, Audio: "eng,spa,jpn,und", Subs: "eng,spa,jpn"}
+	MovieDefaults = Settings{Quality: 23, MaxHeight: 1080, Audio: "eng,spa,jpn,und", Subs: "eng,spa,jpn"}
+)
 
 // Job asks for one title of a disc as a file called Name.
 type Job struct {

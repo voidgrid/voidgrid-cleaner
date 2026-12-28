@@ -148,8 +148,10 @@ func run() error {
 	if cfg.ConverterURL != "" {
 		manager := &discs.Manager{
 			DB:        db,
-			Converter: &converter.Client{BaseURL: cfg.ConverterURL, Token: cfg.ConverterToken, HTTP: hc},
+			Converter: &converter.Client{BaseURL: cfg.ConverterURL, HTTP: hc},
 			Sonarr:    arr.NewSonarr(cfg.SonarrURL, cfg.SonarrAPIKey, slow),
+			Radarr:    arr.NewRadarr(cfg.RadarrURL, cfg.RadarrAPIKey, slow),
+			DryRun:    !cfg.DeleteLive,
 			Wait:      3 * time.Second,
 		}
 		s.Discs = manager
@@ -192,6 +194,7 @@ func run() error {
 	s.Assigner = checkup
 	s.Downloads = checkup
 	s.Space = checkup
+	s.Importer = checkup
 	worker.Disks = checkup
 	go worker.Loop(stop, time.Minute)
 	s.DiscordAdminChannel = cfg.DiscordAdminChannel

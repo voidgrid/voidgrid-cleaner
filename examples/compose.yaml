@@ -32,10 +32,9 @@ services:
       # VGC_SABNZBD_URL: http://sabnzbd:8080
       # VGC_SABNZBD_API_KEY: CHANGEME
       # VGC_SABNZBD_COMPLETE_DIR: /data/sab/complete
-      # Disc images on the doctor page (both or neither); needs the converter, see
+      # Disc images on the doctor page; needs the converter, see
       # compose.with-converter.yaml or split/:
       # VGC_CONVERTER_URL: http://converter:8791
-      # VGC_CONVERTER_TOKEN: CHANGEME
       # Deletion is a dry run until these are set:
       # VGC_DISCORD_BOT_TOKEN: CHANGEME
       # VGC_DISCORD_PUBLIC_KEY: CHANGEME

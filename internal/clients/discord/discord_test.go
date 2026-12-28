@@ -180,7 +180,7 @@ func TestParseDownload(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
-	if err := (&Client{Channel: "55"}).DownloadAlert(context.Background(), "x", 1); err == nil {
+	if err := (&Client{Channel: "55"}).DownloadAlert(context.Background(), "x", 1, false); err == nil {
 		t.Fatal("posted download buttons with no admin channel")
 	}
 }

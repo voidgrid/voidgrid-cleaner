@@ -16,7 +16,6 @@ var ErrNoJob = errors.New("converter: no such job")
 // Client calls a converter.
 type Client struct {
 	BaseURL string
-	Token   string
 	HTTP    *http.Client
 }
 
@@ -51,7 +50,5 @@ func (c *Client) Job(ctx context.Context, id string) (Status, error) {
 }
 
 func (c *Client) call(ctx context.Context, method, path string, body, out any) error {
-	hdr := http.Header{}
-	hdr.Set("Authorization", "Bearer "+c.Token)
-	return httpjson.Do(ctx, c.HTTP, "converter", method, strings.TrimRight(c.BaseURL, "/")+path, hdr, body, out)
+	return httpjson.Do(ctx, c.HTTP, "converter", method, strings.TrimRight(c.BaseURL, "/")+path, nil, body, out)
 }

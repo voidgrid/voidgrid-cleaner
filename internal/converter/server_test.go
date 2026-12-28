@@ -50,13 +50,13 @@ func setup(t *testing.T, length string, tagged *[]string) (*Client, *Server, str
 	if err := os.WriteFile(disc, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Roots: []string{root}, Out: out, Token: "t", Tag: "skip-me", Run: fakeRun(length, tagged)}
+	s := &Server{Roots: []string{root}, Out: out, Tag: "skip-me", Run: fakeRun(length, tagged)}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	s.Start(ctx)
 	srv := httptest.NewServer(s.Handler(ctx))
 	t.Cleanup(srv.Close)
-	return &Client{BaseURL: srv.URL, Token: "t"}, s, disc
+	return &Client{BaseURL: srv.URL}, s, disc
 }
 
 func wait(t *testing.T, ok func() bool) {
@@ -145,8 +145,40 @@ func TestRefuses(t *testing.T) {
 			t.Errorf("accepted %s", name)
 		}
 	}
-	c.Token = "wrong"
-	if _, err := c.Discs(ctx); err == nil {
-		t.Error("accepted a wrong token")
+}
+
+// Unpacked DVDs and Blu-rays are discs too: the folder is the disc.
+func TestDiscFolders(t *testing.T) {
+	var tagged []string
+	c, s, disc := setup(t, "1", &tagged)
+	root := s.Roots[0]
+	for _, f := range []string{"dvd/VIDEO_TS/VIDEO_TS.IFO", "dvd/VIDEO_TS/VTS_01_1.VOB", "bd/BDMV/index.bdmv", "loose/VIDEO_TS.IFO", "not/VIDEO_TS/readme.txt"} {
+		p := filepath.Join(root, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ds, err := c.Discs(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range ds {
+		got = append(got, d.Path)
+	}
+	want := []string{filepath.Join(root, "bd"), filepath.Join(root, "dvd"), filepath.Join(root, "loose"), disc}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+	for _, p := range want[:3] {
+		if _, err := s.disc(p); err != nil {
+			t.Errorf("%s refused: %v", p, err)
+		}
+	}
+	if _, err := s.disc(filepath.Join(root, "not")); err == nil {
+		t.Error("accepted a folder that isn't a disc")
 	}
 }

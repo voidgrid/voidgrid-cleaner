@@ -11,6 +11,7 @@ import (
 // HistoryRecord is one history entry about a download: a grab or an import.
 type HistoryRecord struct {
 	DownloadID string    `json:"downloadId"`
+	EventType  string    `json:"eventType"`
 	Date       time.Time `json:"date"`
 	Movie      *struct {
 		TmdbID int64 `json:"tmdbId"`

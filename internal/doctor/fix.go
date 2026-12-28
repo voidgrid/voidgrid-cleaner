@@ -55,6 +55,10 @@ type fixData struct {
 	Client string `json:"client,omitempty"`
 	// Resolution is what Plex measured, as Plex writes it.
 	Resolution string `json:"resolution,omitempty"`
+	Complete   bool   `json:"complete,omitempty"`   // stuck downloads: nothing left to download
+	OutputPath string `json:"outputPath,omitempty"` // where the download is, as Radarr or Sonarr sees it
+	MovieID    int64  `json:"movieId,omitempty"`
+	SeriesID   int64  `json:"seriesId,omitempty"`
 }
 
 func encode(d fixData) string {
@@ -99,6 +103,8 @@ type Preview struct {
 	// HasDefault says a choice starts selected, not "leave it as it is".
 	HasDefault bool
 	CanFix     bool
+	Picker     bool // a stuck download whose files can be matched by hand
+	Discs      []DiscLink
 }
 
 func plexAgent(itemType string) string {

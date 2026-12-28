@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,7 +77,6 @@ func (l *lastBytes) Write(p []byte) (int, error) {
 type Server struct {
 	Roots []string
 	Out   string
-	Token string
 	// Tag goes in each file's comment, so Tdarr leaves it alone.
 	Tag string
 	Run Runner
@@ -106,21 +104,22 @@ func (s *Server) Start(ctx context.Context) {
 	}()
 }
 
-// Handler serves the API. Everything but the health check needs the token.
+// Handler serves the API. It has no sign-in: it must be on a network only
+// cleaner can reach.
 func (s *Server) Handler(ctx context.Context) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
-	mux.Handle("GET /discs", s.auth(func(w http.ResponseWriter, _ *http.Request) { reply(w, s.discs()) }))
-	mux.Handle("GET /scan", s.auth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /discs", func(w http.ResponseWriter, _ *http.Request) { reply(w, s.discs()) })
+	mux.HandleFunc("GET /scan", func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.disc(r.URL.Query().Get("path"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		reply(w, s.scan(ctx, p))
-	}))
-	mux.Handle("POST /jobs", s.auth(s.addJob))
-	mux.Handle("GET /jobs/{id}", s.auth(func(w http.ResponseWriter, r *http.Request) {
+	})
+	mux.HandleFunc("POST /jobs", s.addJob)
+	mux.HandleFunc("GET /jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		st, ok := s.jobs[r.PathValue("id")]
@@ -129,18 +128,8 @@ func (s *Server) Handler(ctx context.Context) http.Handler {
 			return
 		}
 		reply(w, *st)
-	}))
-	return mux
-}
-
-func (s *Server) auth(h http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.Token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.Token)) != 1 {
-			http.Error(w, "bad token", http.StatusUnauthorized)
-			return
-		}
-		h(w, r)
 	})
+	return mux
 }
 
 func reply(w http.ResponseWriter, v any) {
@@ -153,10 +142,57 @@ func isImage(path string) bool {
 	return ext == ".iso" || ext == ".img"
 }
 
-// disc accepts a path only if it is a disc image that really is under a root.
+// isDiscFolder reports whether a folder is an unpacked disc: a DVD (VIDEO_TS,
+// or its files loose) or a Blu-ray (BDMV).
+func isDiscFolder(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	has := func(folder, file string) bool {
+		inner, err := os.ReadDir(filepath.Join(dir, folder))
+		return err == nil && slices.ContainsFunc(inner, func(e os.DirEntry) bool { return strings.EqualFold(e.Name(), file) })
+	}
+	for _, e := range entries {
+		switch {
+		case e.IsDir() && strings.EqualFold(e.Name(), "VIDEO_TS") && has(e.Name(), "VIDEO_TS.IFO"),
+			e.IsDir() && strings.EqualFold(e.Name(), "BDMV") && has(e.Name(), "index.bdmv"),
+			// A VIDEO_TS folder itself is found through its parent.
+			!e.IsDir() && strings.EqualFold(e.Name(), "VIDEO_TS.IFO") && !strings.EqualFold(filepath.Base(dir), "VIDEO_TS"):
+			return true
+		}
+	}
+	return false
+}
+
+func isDisc(path string) bool {
+	info, err := os.Stat(path) //nolint:gosec // G703: read-only check; disc() then requires the path to be under a root
+	if err != nil {
+		return false
+	}
+	if info.IsDir() {
+		return isDiscFolder(path)
+	}
+	return info.Mode().IsRegular() && isImage(path)
+}
+
+func folderSize(dir string) int64 {
+	var total int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if info, err := d.Info(); err == nil {
+				total += info.Size()
+			}
+		}
+		return nil
+	})
+	return total
+}
+
+// disc accepts a path only if it is a disc that really is under a root.
 func (s *Server) disc(path string) (string, error) {
 	real, err := filepath.EvalSymlinks(filepath.Clean(path))
-	if err != nil || !isImage(real) {
+	if err != nil || !isDisc(real) {
 		return "", errors.New("no such disc image")
 	}
 	for _, root := range s.Roots {
@@ -178,6 +214,10 @@ func (s *Server) discs() []Disc {
 			if err != nil {
 				log.Printf("converter: %v", err)
 				return nil // one unreadable folder doesn't hide the rest
+			}
+			if d.IsDir() && isDiscFolder(p) {
+				out = append(out, Disc{Path: p, Size: folderSize(p)})
+				return fs.SkipDir // what's inside is this disc
 			}
 			if d.Type().IsRegular() && isImage(p) {
 				if info, err := d.Info(); err == nil {
@@ -357,9 +397,13 @@ func (s *Server) convert(ctx context.Context, j Job) {
 }
 
 func handbrakeArgs(j Job, out string) []string {
+	encoder := "qsv_h265"
+	if j.TenBit {
+		encoder = "qsv_h265_10bit"
+	}
 	args := []string{
 		"-i", j.Path, "-o", out, "--title", strconv.Itoa(j.Title), "--min-duration", "0",
-		"-f", "av_mkv", "-e", "qsv_h265_10bit", "-q", strconv.Itoa(j.Quality), "--encoder-preset", "quality",
+		"-f", "av_mkv", "-e", encoder, "-q", strconv.Itoa(j.Quality), "--encoder-preset", "quality",
 		"--maxWidth", strconv.Itoa(j.MaxHeight * 16 / 9), "--maxHeight", strconv.Itoa(j.MaxHeight),
 		"--comb-detect", "--decomb", "--markers", "-E", "av_aac", "-B", "192", "--mixdown", "stereo",
 		"--audio-lang-list", j.Audio, "--all-audio", "--subtitle-lang-list", j.Subs, "--all-subtitles",
