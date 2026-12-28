@@ -50,7 +50,7 @@ func setup(t *testing.T, length string, tagged *[]string) (*Client, *Server, str
 	if err := os.WriteFile(disc, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Roots: []string{root}, Out: out, Tag: "skip-me", Run: fakeRun(length, tagged)}
+	s := &Server{Roots: []string{root}, Outs: []string{out}, Tag: "skip-me", Run: fakeRun(length, tagged)}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	s.Start(ctx)
@@ -70,8 +70,8 @@ func wait(t *testing.T, ok func() bool) {
 	t.Fatal("timed out")
 }
 
-func job(disc string) Job {
-	return Job{ID: "0123456789abcdef", Path: disc, Title: 1, Seconds: 1325, Name: "Show - S01E01 DVD.mkv", Settings: Defaults}
+func job(disc, out string) Job {
+	return Job{Dir: filepath.Join(out, "Show", "Season 1"), ID: "0123456789abcdef", Path: disc, Title: 1, Seconds: 1325, Name: "Show - S01E01 DVD.mkv", Settings: Defaults}
 }
 
 func TestScanAndConvert(t *testing.T) {
@@ -86,12 +86,15 @@ func TestScanAndConvert(t *testing.T) {
 	if len(sc.Titles) != 1 || sc.Titles[0].Seconds != 1325 || sc.Titles[0].Chapters != 2 || sc.Titles[0].Audio[0] != "eng" {
 		t.Fatalf("scan: %+v", sc)
 	}
-	if err := c.Add(ctx, job(disc)); err != nil {
+	if err := c.Add(ctx, job(disc, s.Outs[0])); err != nil {
 		t.Fatal(err)
 	}
 	var st Status
-	wait(t, func() bool { st, _ = c.Job(ctx, job(disc).ID); return st.State == Done || st.State == Failed })
-	if st.State != Done || st.Output != filepath.Join(s.Out, job(disc).ID, "Show - S01E01 DVD.mkv") {
+	wait(t, func() bool {
+		st, _ = c.Job(ctx, job(disc, s.Outs[0]).ID)
+		return st.State == Done || st.State == Failed
+	})
+	if st.State != Done || st.Output != filepath.Join(job(disc, s.Outs[0]).Dir, "Show - S01E01 DVD.mkv") {
 		t.Fatalf("job: %+v", st)
 	}
 	if !slices.Contains(tagged, "comment=skip-me") {
@@ -102,27 +105,59 @@ func TestScanAndConvert(t *testing.T) {
 	}
 }
 
-// A file shorter than its title is a failure, and nothing is left behind.
+// A failed job leaves the library folder as it was: nothing of its own, and
+// nothing else touched.
 func TestShortFileFails(t *testing.T) {
 	var tagged []string
 	c, s, disc := setup(t, "200", &tagged)
 	ctx := context.Background()
-	if err := c.Add(ctx, job(disc)); err != nil {
+	j := job(disc, s.Outs[0])
+	if err := os.MkdirAll(j.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(j.Dir, "other.mkv"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Add(ctx, j); err != nil {
 		t.Fatal(err)
 	}
 	var st Status
-	wait(t, func() bool { st, _ = c.Job(ctx, job(disc).ID); return st.State == Done || st.State == Failed })
+	wait(t, func() bool { st, _ = c.Job(ctx, j.ID); return st.State == Done || st.State == Failed })
 	if st.State != Failed {
 		t.Fatalf("job: %+v", st)
 	}
-	if _, err := os.Stat(filepath.Join(s.Out, job(disc).ID)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("left behind: %v", err)
+	left, err := os.ReadDir(j.Dir)
+	if err != nil || len(left) != 1 || left[0].Name() != "other.mkv" {
+		t.Fatalf("folder: %v %v", left, err)
+	}
+}
+
+// A file that's already there is never written over.
+func TestNeverOverwrites(t *testing.T) {
+	var tagged []string
+	c, s, disc := setup(t, "1325", &tagged)
+	ctx := context.Background()
+	j := job(disc, s.Outs[0])
+	if err := os.MkdirAll(j.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(j.Dir, j.Name), []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Add(ctx, j); err != nil {
+		t.Fatal(err)
+	}
+	var st Status
+	wait(t, func() bool { st, _ = c.Job(ctx, j.ID); return st.State == Done || st.State == Failed })
+	got, err := os.ReadFile(filepath.Join(j.Dir, j.Name))
+	if st.State != Failed || err != nil || string(got) != "keep" {
+		t.Fatalf("%+v %q %v", st, got, err)
 	}
 }
 
 func TestRefuses(t *testing.T) {
 	var tagged []string
-	c, _, disc := setup(t, "1", &tagged)
+	c, s, disc := setup(t, "1", &tagged)
 	ctx := context.Background()
 	outside := filepath.Join(t.TempDir(), "other.iso")
 	if err := os.WriteFile(outside, nil, 0o600); err != nil {
@@ -133,13 +168,15 @@ func TestRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*Job){
-		"outside the roots":     func(j *Job) { j.Path = outside },
-		"a link out of a root":  func(j *Job) { j.Path = link },
-		"a path in the name":    func(j *Job) { j.Name = "../x.mkv" },
-		"a path in the job ID":  func(j *Job) { j.ID = "../x" },
-		"arguments as language": func(j *Job) { j.Audio = "--help" },
+		"a destination outside":  func(j *Job) { j.Dir = t.TempDir() },
+		"the output root itself": func(j *Job) { j.Dir = s.Outs[0] },
+		"outside the roots":      func(j *Job) { j.Path = outside },
+		"a link out of a root":   func(j *Job) { j.Path = link },
+		"a path in the name":     func(j *Job) { j.Name = "../x.mkv" },
+		"a path in the job ID":   func(j *Job) { j.ID = "../x" },
+		"arguments as language":  func(j *Job) { j.Audio = "--help" },
 	} {
-		j := job(disc)
+		j := job(disc, s.Outs[0])
 		change(&j)
 		if err := c.Add(ctx, j); err == nil {
 			t.Errorf("accepted %s", name)

@@ -47,6 +47,7 @@ type Job struct {
 	Path    string `json:"path"`
 	Title   int    `json:"title"`
 	Seconds int    `json:"seconds"` // the title's length, which the file must match
+	Dir     string `json:"dir"`     // the movie or season folder the file goes in
 	Name    string `json:"name"`
 	Settings
 }

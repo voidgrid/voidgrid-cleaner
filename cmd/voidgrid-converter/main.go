@@ -25,7 +25,6 @@ func main() {
 func run() error {
 	s := &converter.Server{
 		Tag: os.Getenv("VGC_CONVERTER_TAG"),
-		Out: os.Getenv("VGC_CONVERTER_OUTPUT"),
 		Run: converter.Run,
 	}
 	for _, r := range strings.Split(os.Getenv("VGC_CONVERTER_INPUT"), ",") {
@@ -36,7 +35,15 @@ func run() error {
 			s.Roots = append(s.Roots, r)
 		}
 	}
-	if s.Tag == "" || len(s.Roots) == 0 || !filepath.IsAbs(s.Out) {
+	for _, r := range strings.Split(os.Getenv("VGC_CONVERTER_OUTPUT"), ",") {
+		if r = strings.TrimSpace(r); r != "" {
+			if !filepath.IsAbs(r) {
+				return errors.New("VGC_CONVERTER_OUTPUT must be full paths")
+			}
+			s.Outs = append(s.Outs, r)
+		}
+	}
+	if s.Tag == "" || len(s.Roots) == 0 || len(s.Outs) == 0 {
 		return errors.New("VGC_CONVERTER_TAG, VGC_CONVERTER_INPUT and VGC_CONVERTER_OUTPUT are required")
 	}
 	addr := os.Getenv("VGC_CONVERTER_LISTEN")

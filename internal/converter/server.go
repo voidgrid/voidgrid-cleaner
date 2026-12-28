@@ -72,11 +72,11 @@ func (l *lastBytes) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Server reads disc images under Roots and writes files under Out. It never
-// changes anything under Roots.
+// Server reads discs under Roots and writes files into folders under Outs, the
+// movie and TV libraries. It never changes a disc, and never overwrites a file.
 type Server struct {
 	Roots []string
-	Out   string
+	Outs  []string
 	// Tag goes in each file's comment, so Tdarr leaves it alone.
 	Tag string
 	Run Runner
@@ -355,6 +355,9 @@ func (s *Server) addJob(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = j.valid()
 	}
+	if err == nil {
+		err = s.destination(j.Dir)
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -381,15 +384,42 @@ func (s *Server) set(id string, st Status) {
 	s.jobs[id] = &st
 }
 
+// destination accepts a folder to write into only if it is below an output
+// root once links are followed. It need not exist yet.
+func (s *Server) destination(dir string) error {
+	bad := errors.New("that folder isn't below an output folder")
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return bad
+	}
+	existing, rest := dir, ""
+	for {
+		if _, err := os.Lstat(existing); err == nil || filepath.Dir(existing) == existing {
+			break
+		}
+		existing, rest = filepath.Dir(existing), filepath.Join(filepath.Base(existing), rest)
+	}
+	real, err := filepath.EvalSymlinks(existing)
+	if err != nil {
+		return bad
+	}
+	full := filepath.Join(real, rest)
+	for _, root := range s.Outs {
+		r, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			continue
+		}
+		if rel, err := filepath.Rel(r, full); err == nil && rel != "." && filepath.IsLocal(rel) {
+			return nil
+		}
+	}
+	return bad
+}
+
 func (s *Server) convert(ctx context.Context, j Job) {
 	s.set(j.ID, Status{State: Running})
-	dir := filepath.Join(s.Out, j.ID)
-	out, err := s.encode(ctx, j, dir)
+	out, err := s.encode(ctx, j)
 	if err != nil {
-		log.Printf("converter: %s title %d: %v", j.Path, j.Title, err)
-		if rerr := os.RemoveAll(dir); rerr != nil {
-			log.Printf("converter: %v", rerr)
-		}
+		log.Printf("converter: %q title %d: %v", j.Path, j.Title, err) //nolint:gosec // G706: quoted
 		s.set(j.ID, Status{State: Failed, Error: err.Error()})
 		return
 	}
@@ -411,13 +441,27 @@ func handbrakeArgs(j Job, out string) []string {
 	return args
 }
 
-// encode makes the title, tags it, and checks it is the whole title.
-func (s *Server) encode(ctx context.Context, j Job, dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0o775); err != nil { //nolint:gosec // G301: Sonarr moves the file out as another user
+// encode makes the title beside where it belongs, under names nothing else
+// picks up, checks it is the whole title, then gives it its name. Only the
+// job's own temporary files are ever removed: the folder is part of a library.
+func (s *Server) encode(ctx context.Context, j Job) (string, error) {
+	if err := os.MkdirAll(j.Dir, 0o775); err != nil { //nolint:gosec // G301: a library folder
 		return "", err
 	}
-	work := filepath.Join(dir, "work.part")
-	out := filepath.Join(dir, j.Name)
+	out := filepath.Join(j.Dir, j.Name)
+	exists := fmt.Errorf("%s already exists", out)
+	if _, err := os.Lstat(out); err == nil {
+		return "", exists
+	}
+	work := filepath.Join(j.Dir, "."+j.ID+".work.part")
+	tagged := filepath.Join(j.Dir, "."+j.ID+".tagged.part")
+	defer func() {
+		for _, f := range []string{work, tagged} {
+			if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				log.Printf("converter: %v", err)
+			}
+		}
+	}()
 	err := s.Run(ctx, func(l string) {
 		if m := progress.FindStringSubmatch(l); m != nil {
 			pct, _ := strconv.Atoi(m[1])
@@ -428,16 +472,13 @@ func (s *Server) encode(ctx context.Context, j Job, dir string) (string, error) 
 		return "", err
 	}
 	if err := s.Run(ctx, func(string) {}, "ffmpeg", "-v", "error", "-nostdin", "-i", work,
-		"-map", "0", "-c", "copy", "-metadata", "comment="+s.Tag, "-f", "matroska", "-y", out); err != nil {
-		return "", err
-	}
-	if err := os.Remove(work); err != nil {
+		"-map", "0", "-c", "copy", "-metadata", "comment="+s.Tag, "-f", "matroska", "-y", tagged); err != nil {
 		return "", err
 	}
 	// HandBrake can stop early on a bad disc and still report success.
 	var got string
 	if err := s.Run(ctx, func(l string) { got += l }, "ffprobe", "-v", "error",
-		"-show_entries", "format=duration", "-of", "default=nw=1:nk=1", out); err != nil {
+		"-show_entries", "format=duration", "-of", "default=nw=1:nk=1", tagged); err != nil {
 		return "", err
 	}
 	secs, err := strconv.ParseFloat(strings.TrimSpace(got), 64)
@@ -446,6 +487,13 @@ func (s *Server) encode(ctx context.Context, j Job, dir string) (string, error) 
 	}
 	if diff, allow := secs-float64(j.Seconds), max(5, float64(j.Seconds)*0.02); diff > allow || diff < -allow {
 		return "", fmt.Errorf("the new file is %.0f seconds long but the title is %d", secs, j.Seconds)
+	}
+	// A link, unlike a rename, fails if the name has been taken meanwhile.
+	if err := os.Link(tagged, out); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return "", exists
+		}
+		return "", err
 	}
 	return out, nil
 }

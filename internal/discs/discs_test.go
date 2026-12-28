@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ type fake struct {
 	commands []string
 	queue    []arr.QueueRecord
 	removed  []string
+	deleted  []int64
 	discs    []converter.Disc
 }
 
@@ -46,7 +48,7 @@ func (f *fake) Job(context.Context, string) (converter.Status, error) {
 }
 
 func (f *fake) Series(context.Context) ([]arr.Series, error) {
-	return []arr.Series{{ID: 5, Title: "Show: Part/Two"}}, nil
+	return []arr.Series{{ID: 5, Title: "Show: Part/Two", Path: "/tv/Show", SeasonFolder: true}}, nil
 }
 
 func (f *fake) Episodes(context.Context, int64) ([]arr.Episode, error) {
@@ -61,13 +63,9 @@ func (f *fake) Episodes(context.Context, int64) ([]arr.Episode, error) {
 	return eps, nil
 }
 
-func (f *fake) FolderImports(context.Context, int64, string) ([]arr.DownloadFile, error) {
-	return []arr.DownloadFile{{Path: f.status.Output}}, nil
-}
-
 func (f *fake) Command(_ context.Context, c map[string]any) (int64, error) {
 	f.commands = append(f.commands, c["name"].(string))
-	if c["name"] == "ManualImport" {
+	if strings.HasPrefix(fmt.Sprint(c["name"]), "Rescan") {
 		f.command, f.imported = c, f.imports
 	}
 	return 1, nil
@@ -86,7 +84,7 @@ func (f *fake) RemoveQueue(_ context.Context, ids []int64, blocklist, skip bool)
 type fakeRadarr struct{ *fake }
 
 func (f fakeRadarr) Movies(context.Context) ([]arr.Movie, error) {
-	return []arr.Movie{{ID: 3, Title: "Film", Year: 1999}}, nil
+	return []arr.Movie{{ID: 3, Title: "Film", Year: 1999, Path: "/movies/Film (1999)"}}, nil
 }
 
 func (f fakeRadarr) Movie(context.Context, int64) (arr.Movie, error) {
@@ -97,8 +95,16 @@ func (f fakeRadarr) Movie(context.Context, int64) (arr.Movie, error) {
 	return m, nil
 }
 
-func (f fakeRadarr) FolderImports(context.Context, int64, string) ([]arr.DownloadFile, error) {
-	return []arr.DownloadFile{{Path: f.status.Output}}, nil
+func (f fakeRadarr) DeleteMovieFile(context.Context, int64) error              { return nil }
+func (f *fake) SeasonFolderFormat(context.Context) (string, error)             { return "Season {season}", nil }
+func (f *fake) EpisodeFiles(context.Context, int64) ([]arr.EpisodeFile, error) { return nil, nil }
+func (f *fake) DeleteEpisodeFile(_ context.Context, fileID int64) error {
+	f.deleted = append(f.deleted, fileID)
+	return nil
+}
+
+func (f *fake) ListFolder(context.Context, string) ([]string, []string, error) {
+	return []string{f.status.Output}, nil, nil
 }
 
 func setup(t *testing.T) (*Manager, *fake) {
@@ -204,5 +210,22 @@ func TestStuckDownloadRemovedAfterEveryDisc(t *testing.T) {
 	}
 	if f.jobs[0].TenBit || f.jobs[0].Quality != 23 {
 		t.Fatalf("movie settings: %+v", f.jobs[0].Settings)
+	}
+}
+
+// An old file goes only when replacing was asked for.
+func TestReplace(t *testing.T) {
+	m, f := setup(t)
+	ctx := context.Background()
+	f.status = converter.Status{State: converter.Done, Output: "/tv/Show/Season 1/x.mkv"}
+	if err := m.Submit(ctx, "/d.iso", 5, []Pick{{Title: 1, Episodes: []int64{3}}}, converter.Defaults, true); err != nil {
+		t.Fatal(err)
+	}
+	if f.jobs[0].Dir != "/tv/Show/Season 1" {
+		t.Fatalf("dir: %q", f.jobs[0].Dir)
+	}
+	m.Tick(ctx)
+	if len(f.deleted) != 1 {
+		t.Fatalf("deleted %v", f.deleted)
 	}
 }

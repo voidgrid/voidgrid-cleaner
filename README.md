@@ -275,18 +275,16 @@ A download Radarr or Sonarr won't import is listed under **doctor → downloads*
 
 ### Disc images
 
-**Doctor → discs** turns the titles on a disc image (`.iso`, `.img`) or an
-unpacked disc (a `VIDEO_TS` or `BDMV` folder) into movie or episode files. It needs the
-converter, a second container (`ghcr.io/voidgrid/voidgrid-cleaner-converter`, HandBrake with Intel Quick Sync); see
-[the compose examples](#compose).
-
-Open a disc and either choose the show and say which title is which episode, or say it is a movie and pick the movie
-(the longest title is preselected). Episodes are encoded to 10-bit HEVC at quality 24 and movies to 8-bit at 23, up to
-1080p, with AAC stereo and `eng,spa,jpn` audio and subtitles, all changeable per disc. Each file gets
-`comment=<VGC_CONVERTER_TAG>` so a transcoder can leave it alone, and is imported by Radarr or Sonarr, which then
-rescans it. A file that comes out shorter or longer than its title is rejected. Anything that already has a file is only
-replaced if you tick replace. The converter never changes the disc image. HDR isn't tone-mapped, and copy-protected
-discs can't be read.
+**Doctor → discs** turns the titles on a disc image (`.iso`, `.img`) or an unpacked disc (a `VIDEO_TS` or `BDMV`
+folder) into movie or episode files. It needs the converter, a second container
+(`ghcr.io/voidgrid/voidgrid-cleaner-converter`, HandBrake with Intel Quick Sync); see [the compose
+examples](#compose). Open a disc and either choose the show and say which title is which episode, or say it is a movie
+and pick the movie (the longest title is preselected). Episodes are encoded to 10-bit HEVC at quality 24 and movies to
+8-bit at 23, up to 1080p, with AAC stereo and `eng,spa,jpn` audio and subtitles, all changeable per disc. Each file is
+written into the movie or season folder, with `comment=<VGC_CONVERTER_TAG>` so a transcoder can leave it alone, and
+Radarr or Sonarr rescans to take it in. A file that comes out shorter or longer than its title is rejected. Anything
+that already has a file is only replaced if you tick replace: the old file is deleted once the new one is in place.
+The converter never changes the disc image. HDR isn't tone-mapped, and copy-protected discs can't be read.
 
 The converter's settings, all but the last required:
 
@@ -294,7 +292,7 @@ The converter's settings, all but the last required:
 | --- | --- |
 | `VGC_CONVERTER_TAG` | Text put in each new file's `comment` tag |
 | `VGC_CONVERTER_INPUT` | Folders to look for disc images in, comma-separated |
-| `VGC_CONVERTER_OUTPUT` | Folder the new files go in, until Radarr or Sonarr moves them |
+| `VGC_CONVERTER_OUTPUT` | The movie and TV library folders, comma-separated; files are written straight into them |
 | `VGC_CONVERTER_LISTEN` | Address it listens on; default `0.0.0.0:8791` |
 
 **The converter has no sign-in.** Put it on a private network that only voidgrid-cleaner joins, and publish no port:
@@ -304,12 +302,13 @@ A disc stuck in the download queue has a **convert** link on its doctor fix page
 that download has been imported, and nothing picked from it is waiting or failed, the download is removed, without a
 blocklist or a search (with `VGC_DELETE_LIVE=true`; this deletes the disc, and ends seeding for a torrent).
 
-The converter only reads the folders in `VGC_CONVERTER_INPUT` and only writes to `VGC_CONVERTER_OUTPUT`:
+The converter writes each file straight into the movie's or season's folder, under a temporary name until it has been
+checked, and Radarr or Sonarr then rescans. It never overwrites a file and never changes a disc.
 
-- Mount the input folders read-only.
-- Create the output folder before the first start, writable by the converter's user (`1000:1000` in the examples).
-- Mount the output folder in the converter **at the same path Radarr and Sonarr see it**, or they can't import from it.
-  voidgrid-cleaner itself doesn't need it.
+- Mount the movie and TV libraries in the converter **read-write, at the same paths Radarr and Sonarr see them**, and
+  list them in `VGC_CONVERTER_OUTPUT`.
+- Mount download folders read-only.
+- Its user (`1000:1000` in the examples) must be able to write the libraries.
 - Give it `/dev/dri` and the render device's group.
 
 Conversions run one at a time. The converter keeps its queue in memory: if it restarts, unfinished ones show as failed

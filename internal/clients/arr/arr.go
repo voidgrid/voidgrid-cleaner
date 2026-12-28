@@ -208,6 +208,7 @@ type Series struct {
 	Year             int        `json:"year"`
 	ImdbID           string     `json:"imdbId"`
 	QualityProfileID int64      `json:"qualityProfileId"`
+	SeasonFolder     bool       `json:"seasonFolder"`
 	AlternateTitles  []AltTitle `json:"alternateTitles"`
 	Statistics       struct {
 		SizeOnDisk       int64 `json:"sizeOnDisk"`
@@ -227,6 +228,7 @@ type Season struct {
 
 // EpisodeFile is a file Sonarr tracks.
 type EpisodeFile struct {
+	ID   int64  `json:"id"`
 	Path string `json:"path"`
 }
 

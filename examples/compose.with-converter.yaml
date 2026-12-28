@@ -49,9 +49,8 @@ services:
       - /srv/torrents:/srv/torrents:ro  # each downloader's folder, read-only, so its size is reported
 
   # Makes episodes out of disc images. Needs an Intel GPU. It has no sign-in, so
-  # it gets no ports and a private network only voidgrid-cleaner joins. Create the output folder first, owned by the
-  # user below, or Docker creates it as root:
-  #   install -d -o 1000 -g 1000 /srv/torrents/converted
+  # it gets no ports and a private network only voidgrid-cleaner joins. The user below must be
+  # able to write the movie and TV folders.
   converter:
     image: ghcr.io/voidgrid/voidgrid-cleaner-converter:beta
     restart: unless-stopped
@@ -66,12 +65,12 @@ services:
     environment:
       TZ: Etc/UTC
       VGC_CONVERTER_TAG: processed  # goes in each file's comment; your transcoder can skip on it
-      VGC_CONVERTER_INPUT: /srv/media/tv,/srv/torrents  # where disc images are, movie downloads too
-      VGC_CONVERTER_OUTPUT: /srv/torrents/converted  # Sonarr must see this at the same path
+      VGC_CONVERTER_INPUT: /srv/media/movies,/srv/media/tv,/srv/torrents  # where disc images are, movie downloads too
+      VGC_CONVERTER_OUTPUT: /srv/media/movies,/srv/media/tv  # the libraries, as Radarr and Sonarr see them
     volumes:
-      - /srv/media/tv:/srv/media/tv:ro
+      - /srv/media/movies:/srv/media/movies
+      - /srv/media/tv:/srv/media/tv
       - /srv/torrents:/srv/torrents:ro
-      - /srv/torrents/converted:/srv/torrents/converted
 
 networks:
   # Private: nothing else joins it, and it has no way out.

@@ -11,6 +11,7 @@ import (
 	"log"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,7 +32,9 @@ type Converter interface {
 type Sonarr interface {
 	Series(context.Context) ([]arr.Series, error)
 	Episodes(context.Context, int64) ([]arr.Episode, error)
-	FolderImports(context.Context, int64, string) ([]arr.DownloadFile, error)
+	SeasonFolderFormat(context.Context) (string, error)
+	EpisodeFiles(context.Context, int64) ([]arr.EpisodeFile, error)
+	DeleteEpisodeFile(context.Context, int64) error
 	arrCommon
 }
 
@@ -39,12 +42,13 @@ type Sonarr interface {
 type Radarr interface {
 	Movies(context.Context) ([]arr.Movie, error)
 	Movie(context.Context, int64) (arr.Movie, error)
-	FolderImports(context.Context, int64, string) ([]arr.DownloadFile, error)
+	DeleteMovieFile(context.Context, int64) error
 	arrCommon
 }
 
 type arrCommon interface {
 	Queue(context.Context) ([]arr.QueueRecord, error)
+	ListFolder(context.Context, string) ([]string, []string, error)
 	RemoveQueue(ctx context.Context, ids []int64, blocklist, skipRedownload bool) error
 	Command(context.Context, map[string]any) (int64, error)
 	CommandStatus(context.Context, int64) (string, string, error)
@@ -155,8 +159,11 @@ func (m *Manager) Submit(ctx context.Context, disc string, seriesID int64, picks
 		if err != nil {
 			return err
 		}
+		if j.Dir, err = m.seasonDir(ctx, all[i], eps, byID[p.Episodes[0]].SeasonNumber); err != nil {
+			return err
+		}
 		jobs = append(jobs, j)
-		rows = append(rows, storage.DiscJob{ID: j.ID, Disc: disc, Title: p.Title, SeriesID: seriesID, DownloadID: download, EpisodeIDs: p.Episodes, Label: label})
+		rows = append(rows, storage.DiscJob{ID: j.ID, Disc: disc, Title: p.Title, SeriesID: seriesID, DownloadID: download, EpisodeIDs: p.Episodes, Label: label, Replace: replace})
 	}
 	return m.queue(ctx, jobs, rows)
 }
@@ -174,6 +181,41 @@ func (m *Manager) queue(ctx context.Context, jobs []converter.Job, rows []storag
 		}
 	}
 	return nil
+}
+
+// seasonDir is the folder a season's files go in: where its files already are,
+// else named as Sonarr names season folders.
+func (m *Manager) seasonDir(ctx context.Context, show arr.Series, eps []arr.Episode, season int) (string, error) {
+	if show.Path == "" {
+		return "", pickError("Sonarr has no folder for %s", show.Title)
+	}
+	if !show.SeasonFolder {
+		return show.Path, nil
+	}
+	files, err := m.Sonarr.EpisodeFiles(ctx, show.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range eps {
+		if e.SeasonNumber != season || e.EpisodeFileID == 0 {
+			continue
+		}
+		if i := slices.IndexFunc(files, func(f arr.EpisodeFile) bool { return f.ID == e.EpisodeFileID }); i >= 0 {
+			return path.Dir(files[i].Path), nil
+		}
+	}
+	if season == 0 {
+		return path.Join(show.Path, "Specials"), nil
+	}
+	format, err := m.Sonarr.SeasonFolderFormat(ctx)
+	if err != nil {
+		return "", err
+	}
+	name := strings.NewReplacer("{season}", strconv.Itoa(season), "{season:00}", fmt.Sprintf("%02d", season)).Replace(format)
+	if name == "" || strings.ContainsAny(name, "{}/") {
+		name = fmt.Sprintf("Season %d", season)
+	}
+	return path.Join(show.Path, name), nil
 }
 
 // newJob makes the converter's job for a title. The quality goes in the name,
@@ -230,7 +272,10 @@ func (m *Manager) SubmitMovie(ctx context.Context, disc string, movieID int64, t
 	if err != nil {
 		return err
 	}
-	return m.queue(ctx, []converter.Job{j}, []storage.DiscJob{{ID: j.ID, Disc: disc, Title: title, MovieID: movieID, DownloadID: download, Label: label}})
+	if j.Dir = movies[i].Path; j.Dir == "" {
+		return pickError("Radarr has no folder for %s", movies[i].Title)
+	}
+	return m.queue(ctx, []converter.Job{j}, []storage.DiscJob{{ID: j.ID, Disc: disc, Title: title, MovieID: movieID, DownloadID: download, Label: label, Replace: replace}})
 }
 
 // Movies lists Radarr's movies.
@@ -352,9 +397,9 @@ func (m *Manager) Tick(ctx context.Context) {
 			m.set(ctx, j.ID, storage.DiscFailed, 0, st.Error)
 		case st.State == converter.Done:
 			m.set(ctx, j.ID, storage.DiscImporting, 100, "")
-			if err := m.importFile(ctx, j, st.Output); err != nil {
+			if err := m.adopt(ctx, j, st.Output); err != nil {
 				log.Printf("discs: import %s: %v", j.Label, err)
-				m.set(ctx, j.ID, storage.DiscFailed, 100, fmt.Sprintf("converted, but not imported: %v (the file is %s)", err, st.Output))
+				m.set(ctx, j.ID, storage.DiscFailed, 100, fmt.Sprintf("converted, but not taken in: %v (the file is %s)", err, st.Output))
 				return
 			}
 			m.set(ctx, j.ID, storage.DiscDone, 100, "")
@@ -362,7 +407,7 @@ func (m *Manager) Tick(ctx context.Context) {
 			note, err := m.afterImport(ctx, j)
 			if err != nil {
 				log.Printf("discs: after import of %s: %v", j.Label, err)
-				note = "imported; the download was left: " + err.Error()
+				note = "done; the download was left: " + err.Error()
 			}
 			m.set(ctx, j.ID, storage.DiscDone, 100, note)
 		default:
@@ -391,15 +436,8 @@ func (m *Manager) set(ctx context.Context, id, state string, percent int, msg st
 	}
 }
 
-// afterImport has the movie or show rescanned, then finishes the download.
+// afterImport finishes the download the disc came from.
 func (m *Manager) afterImport(ctx context.Context, j storage.DiscJob) (string, error) {
-	a, rescan := arrCommon(m.Sonarr), map[string]any{"name": "RescanSeries", "seriesId": j.SeriesID}
-	if j.MovieID > 0 {
-		a, rescan = m.Radarr, map[string]any{"name": "RescanMovie", "movieId": j.MovieID}
-	}
-	if err := m.run(ctx, a, rescan); err != nil {
-		return "", err
-	}
 	return m.finishDownload(ctx, j)
 }
 
@@ -429,37 +467,25 @@ func (m *Manager) run(ctx context.Context, a arrCommon, body map[string]any) err
 	return fmt.Errorf("%v didn't finish in time", body["name"])
 }
 
-// importFile has Radarr or Sonarr import the file, and checks that it did: the
-// command completes even when nothing was imported.
-func (m *Manager) importFile(ctx context.Context, j storage.DiscJob, output string) error {
-	folder := path.Dir(output)
-	var a arrCommon = m.Sonarr
-	var files []arr.DownloadFile
-	var err error
+// adopt has Radarr or Sonarr rescan, so they take in the file the converter
+// wrote into the movie or season folder. A file being replaced is deleted only
+// once they can see the new one.
+func (m *Manager) adopt(ctx context.Context, j storage.DiscJob, output string) error {
+	a, rescan := arrCommon(m.Sonarr), map[string]any{"name": "RescanSeries", "seriesId": j.SeriesID}
 	if j.MovieID > 0 {
-		a = m.Radarr
-		files, err = m.Radarr.FolderImports(ctx, j.MovieID, folder)
-	} else {
-		files, err = m.Sonarr.FolderImports(ctx, j.SeriesID, folder)
+		a, rescan = m.Radarr, map[string]any{"name": "RescanMovie", "movieId": j.MovieID}
 	}
+	files, _, err := a.ListFolder(ctx, path.Dir(output)+"/")
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(files, func(f arr.DownloadFile) bool { return f.Path == output })
-	if i < 0 {
-		return errors.New("the file isn't visible to the importer, which needs the converter's output folder at the same path")
+	if !slices.Contains(files, output) {
+		return errors.New("the new file isn't visible to Radarr or Sonarr; the converter must mount the libraries at the same paths")
 	}
-	before, err := m.fileIDs(ctx, j)
-	if err != nil {
+	if err := m.removeReplaced(ctx, j, output); err != nil {
 		return err
 	}
-	item := map[string]any{"path": output, "quality": files[i].Quality, "languages": files[i].Languages}
-	if j.MovieID > 0 {
-		item["movieId"] = j.MovieID
-	} else {
-		item["seriesId"], item["episodeIds"] = j.SeriesID, j.EpisodeIDs
-	}
-	if err := m.run(ctx, a, map[string]any{"name": "ManualImport", "importMode": "move", "files": []map[string]any{item}}); err != nil {
+	if err := m.run(ctx, a, rescan); err != nil {
 		return err
 	}
 	after, err := m.fileIDs(ctx, j)
@@ -467,8 +493,68 @@ func (m *Manager) importFile(ctx context.Context, j storage.DiscJob, output stri
 		return err
 	}
 	for key := range after {
-		if after[key] == 0 || after[key] == before[key] {
-			return errors.New("nothing was imported; the log in Radarr or Sonarr says why")
+		if after[key] == 0 {
+			return errors.New("the rescan didn't pick it up; the log in Radarr or Sonarr says why")
+		}
+	}
+	return nil
+}
+
+// removeReplaced deletes the files the new one takes over from, never the new
+// one itself, which a scheduled rescan may already have taken in. A file is left
+// if the job wasn't told to replace, or it also holds other episodes.
+func (m *Manager) removeReplaced(ctx context.Context, j storage.DiscJob, output string) error {
+	now, err := m.fileIDs(ctx, j)
+	if err != nil {
+		return err
+	}
+	paths := map[int64]string{}
+	if j.MovieID > 0 {
+		movie, err := m.Radarr.Movie(ctx, j.MovieID)
+		if err != nil {
+			return err
+		}
+		if movie.MovieFile != nil {
+			paths[movie.MovieFile.ID] = path.Join(movie.Path, movie.MovieFile.RelativePath)
+		}
+	} else {
+		files, err := m.Sonarr.EpisodeFiles(ctx, j.SeriesID)
+		if err != nil {
+			return err
+		}
+		for _, f := range files {
+			paths[f.ID] = f.Path
+		}
+	}
+	var old []int64
+	for _, f := range now {
+		if f != 0 && paths[f] != output {
+			old = append(old, f)
+		}
+	}
+	if len(old) == 0 {
+		return nil
+	}
+	if !j.Replace {
+		return errors.New("there's already a file, and replace wasn't ticked")
+	}
+	slices.Sort(old)
+	old = slices.Compact(old)
+	if j.MovieID > 0 {
+		return m.Radarr.DeleteMovieFile(ctx, old[0])
+	}
+	eps, err := m.Sonarr.Episodes(ctx, j.SeriesID)
+	if err != nil {
+		return err
+	}
+	for _, e := range eps {
+		if slices.Contains(old, e.EpisodeFileID) && !slices.Contains(j.EpisodeIDs, e.ID) {
+			return errors.New("the old file also holds other episodes, so it wasn't replaced")
+		}
+	}
+	for _, f := range old {
+		if err := m.Sonarr.DeleteEpisodeFile(ctx, f); err != nil {
+			return err
 		}
 	}
 	return nil
