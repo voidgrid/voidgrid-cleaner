@@ -1,0 +1,152 @@
+package converter
+
+import (
+	"context"
+	"errors"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+const scanOutput = `Version: {"x":1}
+JSON Title Set: {"MainFeature":1,"TitleList":[{"Index":1,"Duration":{"Hours":0,"Minutes":22,"Seconds":5},
+"ChapterList":[{},{}],"Geometry":{"Height":480},"AudioList":[{"LanguageCode":"eng"}],"SubtitleList":[]}]}
+`
+
+// fakeRun stands in for HandBrake, ffmpeg and ffprobe; length is what ffprobe reports.
+func fakeRun(length string, tagged *[]string) Runner {
+	return func(_ context.Context, line func(string), name string, args ...string) error {
+		switch {
+		case name == "HandBrakeCLI" && slices.Contains(args, "--scan"):
+			for _, l := range strings.Split(scanOutput, "\n") {
+				line(l)
+			}
+		case name == "HandBrakeCLI":
+			line("Encoding: task 1 of 1, 45.50 %")
+			return os.WriteFile(args[slices.Index(args, "-o")+1], nil, 0o600) //nolint:gosec // G703: a temp folder
+		case name == "ffmpeg":
+			*tagged = args
+			return os.WriteFile(args[len(args)-1], nil, 0o600) //nolint:gosec // G703: a temp folder
+		case name == "ffprobe":
+			line(length)
+		default:
+			return errors.New("unexpected " + name)
+		}
+		return nil
+	}
+}
+
+func setup(t *testing.T, length string, tagged *[]string) (*Client, *Server, string) {
+	t.Helper()
+	root, out := t.TempDir(), t.TempDir()
+	disc := filepath.Join(root, "show", "disc1.iso")
+	if err := os.MkdirAll(filepath.Dir(disc), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(disc, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Roots: []string{root}, Out: out, Token: "t", Tag: "skip-me", Run: fakeRun(length, tagged)}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	s.Start(ctx)
+	srv := httptest.NewServer(s.Handler(ctx))
+	t.Cleanup(srv.Close)
+	return &Client{BaseURL: srv.URL, Token: "t"}, s, disc
+}
+
+func wait(t *testing.T, ok func() bool) {
+	t.Helper()
+	for range 200 {
+		if ok() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("timed out")
+}
+
+func job(disc string) Job {
+	return Job{ID: "0123456789abcdef", Path: disc, Title: 1, Seconds: 1325, Name: "Show - S01E01 DVD.mkv", Settings: Defaults}
+}
+
+func TestScanAndConvert(t *testing.T) {
+	var tagged []string
+	c, s, disc := setup(t, "1325.4", &tagged)
+	ctx := context.Background()
+	if ds, err := c.Discs(ctx); err != nil || len(ds) != 1 || ds[0].Path != disc {
+		t.Fatalf("discs: %+v, %v", ds, err)
+	}
+	var sc Scan
+	wait(t, func() bool { sc, _ = c.Scan(ctx, disc); return !sc.Scanning })
+	if len(sc.Titles) != 1 || sc.Titles[0].Seconds != 1325 || sc.Titles[0].Chapters != 2 || sc.Titles[0].Audio[0] != "eng" {
+		t.Fatalf("scan: %+v", sc)
+	}
+	if err := c.Add(ctx, job(disc)); err != nil {
+		t.Fatal(err)
+	}
+	var st Status
+	wait(t, func() bool { st, _ = c.Job(ctx, job(disc).ID); return st.State == Done || st.State == Failed })
+	if st.State != Done || st.Output != filepath.Join(s.Out, job(disc).ID, "Show - S01E01 DVD.mkv") {
+		t.Fatalf("job: %+v", st)
+	}
+	if !slices.Contains(tagged, "comment=skip-me") {
+		t.Fatalf("not tagged: %v", tagged)
+	}
+	if _, err := c.Job(ctx, "ffffffffffffffff"); !errors.Is(err, ErrNoJob) {
+		t.Fatalf("unknown job: %v", err)
+	}
+}
+
+// A file shorter than its title is a failure, and nothing is left behind.
+func TestShortFileFails(t *testing.T) {
+	var tagged []string
+	c, s, disc := setup(t, "200", &tagged)
+	ctx := context.Background()
+	if err := c.Add(ctx, job(disc)); err != nil {
+		t.Fatal(err)
+	}
+	var st Status
+	wait(t, func() bool { st, _ = c.Job(ctx, job(disc).ID); return st.State == Done || st.State == Failed })
+	if st.State != Failed {
+		t.Fatalf("job: %+v", st)
+	}
+	if _, err := os.Stat(filepath.Join(s.Out, job(disc).ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("left behind: %v", err)
+	}
+}
+
+func TestRefuses(t *testing.T) {
+	var tagged []string
+	c, _, disc := setup(t, "1", &tagged)
+	ctx := context.Background()
+	outside := filepath.Join(t.TempDir(), "other.iso")
+	if err := os.WriteFile(outside, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(filepath.Dir(disc), "link.iso")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*Job){
+		"outside the roots":     func(j *Job) { j.Path = outside },
+		"a link out of a root":  func(j *Job) { j.Path = link },
+		"a path in the name":    func(j *Job) { j.Name = "../x.mkv" },
+		"a path in the job ID":  func(j *Job) { j.ID = "../x" },
+		"arguments as language": func(j *Job) { j.Audio = "--help" },
+	} {
+		j := job(disc)
+		change(&j)
+		if err := c.Add(ctx, j); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+	c.Token = "wrong"
+	if _, err := c.Discs(ctx); err == nil {
+		t.Error("accepted a wrong token")
+	}
+}

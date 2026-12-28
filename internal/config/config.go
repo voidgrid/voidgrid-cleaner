@@ -39,6 +39,9 @@ type Config struct {
 	// for a Tdarr with authentication on.
 	TdarrURL    string
 	TdarrAPIKey string
+	// ConverterURL and ConverterToken turn on disc images; optional, but together.
+	ConverterURL   string
+	ConverterToken string
 	// ProwlarrURL and ProwlarrAPIKey turn on the doctor's indexer check; optional, but together.
 	ProwlarrURL    string
 	ProwlarrAPIKey string
@@ -88,6 +91,10 @@ func Load() (Config, error) {
 	c.ProwlarrURL, c.ProwlarrAPIKey = os.Getenv("VGC_PROWLARR_URL"), os.Getenv("VGC_PROWLARR_API_KEY")
 	if c.ProwlarrURL == "" != (c.ProwlarrAPIKey == "") {
 		return c, errors.New("config: VGC_PROWLARR_URL and VGC_PROWLARR_API_KEY go together")
+	}
+	c.ConverterURL, c.ConverterToken = os.Getenv("VGC_CONVERTER_URL"), os.Getenv("VGC_CONVERTER_TOKEN")
+	if c.ConverterURL == "" != (c.ConverterToken == "") {
+		return c, errors.New("config: VGC_CONVERTER_URL and VGC_CONVERTER_TOKEN go together")
 	}
 	c.QbitURL, c.QbitUsername, c.QbitPassword = os.Getenv("VGC_QBITTORRENT_URL"), os.Getenv("VGC_QBITTORRENT_USERNAME"), os.Getenv("VGC_QBITTORRENT_PASSWORD")
 	if (c.QbitURL == "") != (c.QbitUsername == "") || (c.QbitURL == "") != (c.QbitPassword == "") {

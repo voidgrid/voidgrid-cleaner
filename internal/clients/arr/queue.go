@@ -94,6 +94,14 @@ type DownloadFile struct {
 	} `json:"rejections"`
 }
 
+// FolderImports lists a folder's files for a manual import into a series.
+func (s *Sonarr) FolderImports(ctx context.Context, seriesID int64, folder string) ([]DownloadFile, error) {
+	q := url.Values{"seriesId": {id(seriesID)}, "folder": {folder}, "filterExistingFiles": {"false"}}
+	var out []DownloadFile
+	err := s.call(ctx, http.MethodGet, "/api/v3/manualimport?"+q.Encode(), nil, &out)
+	return out, err
+}
+
 // DownloadImports lists a download's files for a manual import.
 func (c *Client) DownloadImports(ctx context.Context, downloadID string) ([]DownloadFile, error) {
 	q := url.Values{"downloadId": {downloadID}, "filterExistingFiles": {"false"}}

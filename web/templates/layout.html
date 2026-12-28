@@ -30,6 +30,7 @@
     </nav>{{else if eq .Group "doctor"}}<nav class="subnav" aria-label="doctor sections">
         <a href="/doctor"{{if eq .Tab "doctor"}} class="current" aria-current="page"{{end}}>findings</a>
         <a href="/downloads"{{if eq .Tab "downloads"}} class="current" aria-current="page"{{end}}>downloads</a>
+        <a href="/discs"{{if eq .Tab "discs"}} class="current" aria-current="page"{{end}}>discs</a>
         <a href="/sync"{{if eq .Tab "sync"}} class="current" aria-current="page"{{end}}>sync</a>
         <a href="/log"{{if eq .Tab "log"}} class="current" aria-current="page"{{end}}>log</a>
     </nav>{{else if eq .Group "settings"}}<nav class="subnav" aria-label="settings sections">

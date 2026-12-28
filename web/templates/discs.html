@@ -1,0 +1,37 @@
+{{define "content"}}
+<h1>discs</h1>
+{{with .Discs}}
+{{if .Off}}
+<p class="muted">no converter is set up: see disc images in the readme.</p>
+{{else}}
+<p class="muted">disc images the converter can see. open one to say which title is which episode. the image itself is never changed or deleted.</p>
+{{if .Discs}}
+<table>
+    <thead><tr><th>disc image</th><th>size</th></tr></thead>
+    <tbody>
+    {{range .Discs}}<tr><td><a href="/discs/disc?path={{.Path}}">{{.Path}}</a></td><td>{{gb .Size}}</td></tr>{{end}}
+    </tbody>
+</table>
+{{else}}
+<p class="muted">no disc images found.</p>
+{{end}}
+<div data-live>
+{{if .Jobs}}
+<h2>conversions</h2>
+<table>
+    <thead><tr><th>episode</th><th>from</th><th>state</th></tr></thead>
+    <tbody>
+    {{range .Jobs}}
+    <tr>
+        <td>{{.Label}}</td>
+        <td>{{.Disc}}, title {{.Title}}</td>
+        <td>{{.State}}{{if eq .State "converting"}} {{.Percent}}%{{end}}{{if .Error}}<br><span class="muted">{{.Error}}</span>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+</table>
+{{end}}
+</div>
+{{end}}
+{{end}}
+{{end}}

@@ -48,6 +48,8 @@ type Server struct {
 	DiscordChannel string
 	// DiscordAdminChannel takes stuck download buttons; "" turns them off.
 	DiscordAdminChannel string
+	// Discs converts disc images; nil without a converter.
+	Discs DiscManager
 	// Downloads reads the download queues.
 	Downloads DownloadLister
 	// Space reports disks and the space-based queue for the settings page.
@@ -103,6 +105,8 @@ type page struct {
 	Log        *logPage
 	Queue      []doctor.QueueRow
 	Admin      *adminPage
+	Discs      *discsPage
+	Disc       *discPage
 	Episodes   *episodesPage
 	// LabelRows and CollectionRows are the labels and collections pages.
 	LabelRows      []storage.LabelRow
@@ -123,7 +127,7 @@ var menu = map[string]struct{ group, tab string }{
 	"library":   {"library", "library"}, "episodes": {"library", "library"},
 	"labels": {"library", "labels"}, "collections": {"library", "collections"},
 	"doctor": {"doctor", "doctor"}, "doctor-preview": {"doctor", "doctor"},
-	"downloads": {"doctor", "downloads"}, "sync": {"doctor", "sync"}, "log": {"doctor", "log"},
+	"downloads": {"doctor", "downloads"}, "discs": {"doctor", "discs"}, "disc": {"doctor", "discs"}, "sync": {"doctor", "sync"}, "log": {"doctor", "log"},
 	"settings": {"settings", "settings"}, "libraries": {"settings", "libraries"}, "users": {"settings", "users"},
 }
 
@@ -335,7 +339,7 @@ func init() {
 		"fixable": doctor.Fixable,
 		"gb":      func(b int64) string { return strconv.FormatFloat(float64(b)/(1<<30), 'f', 1, 64) + " GB" },
 	}
-	for _, name := range []string{"login", "home", "sync", "library", "libraries", "users", "settings", "ephemeral", "doctor", "doctor-preview", "log", "downloads", "admin", "episodes", "labels", "collections"} {
+	for _, name := range []string{"login", "home", "sync", "library", "libraries", "users", "settings", "ephemeral", "doctor", "doctor-preview", "log", "downloads", "admin", "episodes", "labels", "collections", "discs", "disc"} {
 		pages[name] = template.Must(template.New("layout").Funcs(funcs).ParseFS(webassets.FS, "templates/layout.html", "templates/"+name+".html"))
 	}
 }
@@ -396,6 +400,9 @@ func (s *Server) Router() http.Handler {
 			r.Post("/doctor/{id}/open", s.setFinding("open"))
 			r.Get("/log", s.auditLog)
 			r.Get("/downloads", s.downloads)
+			r.Get("/discs", s.discsList)
+			r.Get("/discs/disc", s.disc)
+			r.Post("/discs/jobs", s.convertDisc)
 			r.Get("/admin", s.admin)
 			r.Post("/admin/requests/{id}/approve", s.decide(true))
 			r.Post("/admin/requests/{id}/deny", s.decide(false))

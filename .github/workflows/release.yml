@@ -53,6 +53,7 @@ jobs:
             TAGS="$TAGS,$IMAGE:latest,$IMAGE:beta"
           fi
           echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+          echo "converter=${TAGS//$IMAGE:/$IMAGE-converter:}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push
         uses: docker/build-push-action@v7
@@ -61,3 +62,11 @@ jobs:
           file: deploy/docker/Dockerfile
           push: true
           tags: ${{ steps.tags.outputs.tags }}
+
+      - name: Build and push the disc converter
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/docker/converter.Dockerfile
+          push: true
+          tags: ${{ steps.tags.outputs.converter }}

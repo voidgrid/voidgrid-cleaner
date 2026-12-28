@@ -1,0 +1,53 @@
+{{define "content"}}
+<h1>disc</h1>
+{{with .Disc}}
+<p>{{.Path}}</p>
+{{if .Scanning}}
+<p class="muted">reading the disc. this page reloads by itself.</p>
+{{else if .Titles}}
+<form method="get" action="/discs/disc">
+    <input type="hidden" name="path" value="{{.Path}}">
+    <label>show
+        <select name="series">
+            <option value="">choose a show</option>
+            {{$cur := .SeriesID}}{{range .Series}}<option value="{{.ID}}"{{if eq .ID $cur}} selected{{end}}>{{.Title}}{{if .Year}} ({{.Year}}){{end}}</option>{{end}}
+        </select>
+    </label>
+    <button type="submit">list episodes</button>
+</form>
+{{if .Episodes}}
+<form method="post" action="/discs/jobs">
+    <input type="hidden" name="path" value="{{.Path}}">
+    <input type="hidden" name="series" value="{{.SeriesID}}">
+    <p class="muted">disc order isn't always episode order, so check the lengths. leave extras and "play all" titles unpicked. "also" is for a title holding two episodes.</p>
+    <table>
+        <thead><tr><th>title</th><th>length</th><th>chapters</th><th>audio</th><th>episode</th><th>also</th></tr></thead>
+        <tbody>
+        {{range .Titles}}
+        <tr>
+            <td>{{.Index}}</td>
+            <td>{{.Length}}</td>
+            <td>{{.Chapters}}</td>
+            <td>{{range .Audio}}{{.}} {{end}}</td>
+            <td><select name="ep_{{.Index}}" aria-label="episode for title {{.Index}}"><option value="">skip</option>{{range $.Disc.Episodes}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select></td>
+            <td><select name="also_{{.Index}}" aria-label="second episode for title {{.Index}}"><option value="">none</option>{{range $.Disc.Episodes}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select></td>
+        </tr>
+        {{end}}
+        </tbody>
+    </table>
+    <p>
+        <label>quality (lower is better) <input type="number" name="quality" min="1" max="51" value="{{.Defaults.Quality}}"></label>
+        <label>largest size
+            <select name="height"><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select>
+        </label>
+        <label>audio languages <input name="audio" value="{{.Defaults.Audio}}"></label>
+        <label>subtitle languages <input name="subs" value="{{.Defaults.Subs}}"></label>
+    </p>
+    <label class="check"><input type="checkbox" name="replace" value="1"> replace episodes that already have a file</label>
+    <button type="submit">convert and import</button>
+</form>
+{{end}}
+{{end}}
+{{end}}
+<p><a href="/discs">back to discs</a></p>
+{{end}}

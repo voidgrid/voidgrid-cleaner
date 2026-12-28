@@ -32,6 +32,9 @@ services:
       # VGC_SABNZBD_URL: http://sabnzbd:8080
       # VGC_SABNZBD_API_KEY: CHANGEME
       # VGC_SABNZBD_COMPLETE_DIR: /data/sab/complete
+      # Disc images on the doctor page (both or neither), with the converter below:
+      # VGC_CONVERTER_URL: http://converter:8791
+      # VGC_CONVERTER_TOKEN: CHANGEME
       # Deletion is a dry run until these are set:
       # VGC_DISCORD_BOT_TOKEN: CHANGEME
       # VGC_DISCORD_PUBLIC_KEY: CHANGEME
@@ -41,3 +44,24 @@ services:
       - ./data:/data  # must be writable by uid 1000
       - /srv/media:/srv/media  # same path Radarr, Sonarr and Plex use, for the doctor's disk checks
       - /srv/torrents:/srv/torrents:ro  # each downloader's folder, read-only, so its size is reported
+
+  # Optional: makes episodes out of disc images. Needs an Intel GPU. No ports:
+  # only voidgrid-cleaner talks to it.
+  # converter:
+  #   image: ghcr.io/voidgrid/voidgrid-cleaner-converter:beta
+  #   restart: unless-stopped
+  #   user: "1000:1000"  # must be able to write the output folder
+  #   devices:
+  #     - /dev/dri:/dev/dri
+  #   group_add:
+  #     - "44"   # video
+  #     - "105"  # the group of /dev/dri/renderD128: stat -c %g
+  #   environment:
+  #     VGC_CONVERTER_TOKEN: CHANGEME  # the same as above
+  #     VGC_CONVERTER_TAG: processed  # goes in each file's comment; your transcoder can skip on it
+  #     VGC_CONVERTER_INPUT: /srv/media/tv,/srv/torrents  # where disc images are
+  #     VGC_CONVERTER_OUTPUT: /srv/torrents/converted  # Sonarr must see this at the same path
+  #   volumes:
+  #     - /srv/media/tv:/srv/media/tv:ro
+  #     - /srv/torrents:/srv/torrents:ro
+  #     - /srv/torrents/converted:/srv/torrents/converted

@@ -46,6 +46,8 @@ tags. `:beta` follows every tag, `:latest` only stable ones, and each tag
 | `VGC_DISCORD_PUBLIC_KEY` | for live deletion | | The Discord application's public key |
 | `VGC_DISCORD_CHANNEL` | for live deletion | | Channel ID for notifications |
 | `VGC_SEERR_DB` | no | | Turns on the doctor's "movie or show with no requester" section and its **assign** button. Set it to the path of Seerr's own SQLite file (`db.sqlite3`) **only if that file's folder is mounted into this container, writable**: shows are recorded straight into it. Unset, the section isn't there at all |
+| `VGC_CONVERTER_URL` | no | | The disc converter, e.g. `http://converter:8791`. With its token, turns on disc images |
+| `VGC_CONVERTER_TOKEN` | no | | A secret you make up, the same on both containers |
 | `VGC_TDARR_URL` | no | | Tdarr's web port, e.g. `http://tdarr:8265`. Turns on the doctor's Tdarr sections |
 | `VGC_TDARR_API_KEY` | no | | Tdarr API key (Tools → API keys), only if its authentication is on |
 | `VGC_PROWLARR_URL` | no | | Prowlarr's web port, e.g. `http://prowlarr:9696`. Turns on the doctor's switched-off indexers section; needs `VGC_PROWLARR_API_KEY` too |
@@ -245,6 +247,21 @@ the limit to **stop**, not remove, or it drops the torrent itself and leaves the
 are kept. For an NZB the app deletes the files from the completed folder itself, then removes the history entry.
 
 Radarr and Sonarr forget what they grabbed when a movie or series is removed, so the app copies it on every doctor run.
+
+### Disc images
+
+**Doctor → discs** turns the titles on a TV disc image (`.iso`, `.img`) into episode files. It needs the converter, a
+second container (`ghcr.io/voidgrid/voidgrid-cleaner-converter`, HandBrake with Intel Quick Sync); see
+`examples/compose.yaml`.
+
+Open a disc, choose the show, and say which title is which episode. Each picked title is encoded to 10-bit HEVC
+(quality 24, up to 1080p, AAC stereo, `eng,spa,jpn` audio and subtitles, all changeable per disc), gets
+`comment=<VGC_CONVERTER_TAG>` so a transcoder can leave it alone, and is imported by Sonarr. A file that comes out
+shorter or longer than its title is rejected. Episodes that already have a file are only replaced if you tick replace.
+The disc image is never changed. HDR isn't tone-mapped, and copy-protected discs can't be read.
+
+The converter only reads the folders in `VGC_CONVERTER_INPUT` and only writes to `VGC_CONVERTER_OUTPUT`, which Sonarr
+must see at the same path.
 
 ### Downloads
 

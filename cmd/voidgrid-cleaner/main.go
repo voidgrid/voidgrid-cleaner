@@ -25,7 +25,9 @@ import (
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/tautulli"
 	"github.com/voidgrid/voidgrid-cleaner/internal/clients/tdarr"
 	"github.com/voidgrid/voidgrid-cleaner/internal/config"
+	"github.com/voidgrid/voidgrid-cleaner/internal/converter"
 	"github.com/voidgrid/voidgrid-cleaner/internal/deleter"
+	"github.com/voidgrid/voidgrid-cleaner/internal/discs"
 	"github.com/voidgrid/voidgrid-cleaner/internal/doctor"
 	"github.com/voidgrid/voidgrid-cleaner/internal/storage"
 	"github.com/voidgrid/voidgrid-cleaner/internal/sync"
@@ -143,6 +145,16 @@ func run() error {
 	go syncer.Loop(stop, time.Hour)
 	go s.WarmLoop(stop, time.Hour)
 	s.SyncNow = func() { go syncer.Run(stop) } // a no-op if one is already running
+	if cfg.ConverterURL != "" {
+		manager := &discs.Manager{
+			DB:        db,
+			Converter: &converter.Client{BaseURL: cfg.ConverterURL, Token: cfg.ConverterToken, HTTP: hc},
+			Sonarr:    arr.NewSonarr(cfg.SonarrURL, cfg.SonarrAPIKey, slow),
+			Wait:      3 * time.Second,
+		}
+		s.Discs = manager
+		go manager.Loop(stop, 10*time.Second)
+	}
 	checkup := &doctor.Doctor{
 		DB:      db,
 		Radarr:  arr.NewRadarr(cfg.RadarrURL, cfg.RadarrAPIKey, slow),
