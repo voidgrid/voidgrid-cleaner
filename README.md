@@ -3,12 +3,14 @@
 A small web app for removing media from a Plex library. Users ask to keep or
 delete what they requested in Seerr, an admin approves, and the app removes it
 through Radarr/Sonarr, Seerr and Plex in an order that stops it being
-downloaded again. Status: release candidate (deletion is a dry run until you
+downloaded again. It can also turn disc images into episode files (see
+[Disc images](#disc-images)). Status: release candidate (deletion is a dry run until you
 turn it on).
 
 ## Deployment
 
-Image: `ghcr.io/voidgrid/voidgrid-cleaner`, built by GitHub Actions on version
+Images: `ghcr.io/voidgrid/voidgrid-cleaner` and, only for disc images,
+`ghcr.io/voidgrid/voidgrid-cleaner-converter`, both built by GitHub Actions on version
 tags. `:beta` follows every tag, `:latest` only stable ones, and each tag
 (e.g. `:v0.1.0-beta.1`) is fixed.
 
@@ -27,6 +29,7 @@ tags. `:beta` follows every tag, `:latest` only stable ones, and each tag
   container (see [Mounts](#mounts)). Without them the app still deletes
   through Radarr, Sonarr and Plex, but the doctor can't check the disk and
   download folders aren't reported.
+- Only for disc images: an Intel GPU with Quick Sync for the converter container.
 
 ### Settings
 
@@ -67,10 +70,19 @@ tags. `:beta` follows every tag, `:latest` only stable ones, and each tag
 
 ### Compose
 
-See [`examples/compose.yaml`](examples/compose.yaml). Put the container on the
-same Docker network as Seerr so `VGC_SEERR_URL` can use Seerr's container
-name, and route the proxy to port `8790`. The image has a healthcheck on
-`/healthz`.
+Pick the example that matches what you want:
+
+| Example | What it runs |
+| --- | --- |
+| [`examples/compose.yaml`](examples/compose.yaml) | voidgrid-cleaner alone, without disc images |
+| [`examples/compose.with-converter.yaml`](examples/compose.with-converter.yaml) | voidgrid-cleaner and the disc converter in one file |
+| [`examples/split/cleaner/compose.yaml`](examples/split/cleaner/compose.yaml) and [`examples/split/converter/compose.yaml`](examples/split/converter/compose.yaml) | the same two as separate stacks |
+
+Put voidgrid-cleaner on the same Docker network as Seerr so `VGC_SEERR_URL` can
+use Seerr's container name, and route the proxy to port `8790`. The separate
+stacks reach each other over a network you create once:
+`docker network create voidgrid-converter`. The converter publishes no port.
+Both images have a healthcheck on `/healthz`.
 
 ### Mounts
 
@@ -252,7 +264,7 @@ Radarr and Sonarr forget what they grabbed when a movie or series is removed, so
 
 **Doctor → discs** turns the titles on a TV disc image (`.iso`, `.img`) into episode files. It needs the converter, a
 second container (`ghcr.io/voidgrid/voidgrid-cleaner-converter`, HandBrake with Intel Quick Sync); see
-`examples/compose.yaml`.
+[the compose examples](#compose).
 
 Open a disc, choose the show, and say which title is which episode. Each picked title is encoded to 10-bit HEVC
 (quality 24, up to 1080p, AAC stereo, `eng,spa,jpn` audio and subtitles, all changeable per disc), gets
@@ -260,8 +272,26 @@ Open a disc, choose the show, and say which title is which episode. Each picked 
 shorter or longer than its title is rejected. Episodes that already have a file are only replaced if you tick replace.
 The disc image is never changed. HDR isn't tone-mapped, and copy-protected discs can't be read.
 
-The converter only reads the folders in `VGC_CONVERTER_INPUT` and only writes to `VGC_CONVERTER_OUTPUT`, which Sonarr
-must see at the same path.
+The converter's settings, all but the last required:
+
+| Variable | Meaning |
+| --- | --- |
+| `VGC_CONVERTER_TOKEN` | The same secret as voidgrid-cleaner's, e.g. from `openssl rand -hex 32` |
+| `VGC_CONVERTER_TAG` | Text put in each new file's `comment` tag |
+| `VGC_CONVERTER_INPUT` | Folders to look for disc images in, comma-separated |
+| `VGC_CONVERTER_OUTPUT` | Folder the new files go in, until Sonarr moves them |
+| `VGC_CONVERTER_LISTEN` | Address it listens on; default `0.0.0.0:8791` |
+
+The converter only reads the folders in `VGC_CONVERTER_INPUT` and only writes to `VGC_CONVERTER_OUTPUT`:
+
+- Mount the input folders read-only.
+- Create the output folder before the first start, writable by the converter's user (`1000:1000` in the examples).
+- Mount the output folder in the converter **at the same path Sonarr sees it**, or Sonarr can't import from it.
+  voidgrid-cleaner itself doesn't need it.
+- Give it `/dev/dri` and the render device's group.
+
+Conversions run one at a time. The converter keeps its queue in memory: if it restarts, unfinished ones show as failed
+and you send them again.
 
 ### Downloads
 

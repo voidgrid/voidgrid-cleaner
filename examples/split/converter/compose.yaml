@@ -1,0 +1,33 @@
+# The disc converter for voidgrid-cleaner, as a stack of its own
+# (../cleaner/compose.yaml). Example only: adjust to your setup.
+services:
+  # Makes episodes out of disc images. Needs an Intel GPU. No ports: only
+  # voidgrid-cleaner talks to it. Create the output folder first, owned by the
+  # user below, or Docker creates it as root:
+  #   install -d -o 1000 -g 1000 /srv/torrents/converted
+  converter:
+    image: ghcr.io/voidgrid/voidgrid-cleaner-converter:beta
+    restart: unless-stopped
+    networks:
+      - voidgrid-converter
+    user: "1000:1000"
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "44"   # video
+      - "105"  # the group of the render device: stat -c %g /dev/dri/renderD128
+    environment:
+      TZ: Etc/UTC
+      VGC_CONVERTER_TOKEN: CHANGEME  # the same as voidgrid-cleaner's
+      VGC_CONVERTER_TAG: processed  # goes in each file's comment; your transcoder can skip on it
+      VGC_CONVERTER_INPUT: /srv/media/tv,/srv/torrents  # where disc images are
+      VGC_CONVERTER_OUTPUT: /srv/torrents/converted  # Sonarr must see this at the same path
+    volumes:
+      - /srv/media/tv:/srv/media/tv:ro
+      - /srv/torrents:/srv/torrents:ro
+      - /srv/torrents/converted:/srv/torrents/converted
+
+networks:
+  # Shared by the two stacks. Create it once: docker network create voidgrid-converter
+  voidgrid-converter:
+    external: true

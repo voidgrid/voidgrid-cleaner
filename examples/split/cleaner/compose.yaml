@@ -1,0 +1,55 @@
+# voidgrid-cleaner, with its disc converter in a stack of its own
+# (../converter/compose.yaml). Example only: adjust to your setup.
+services:
+  voidgrid-cleaner:
+    image: ghcr.io/voidgrid/voidgrid-cleaner:beta
+    restart: unless-stopped
+    ports:
+      - "8790:8790"
+    networks:
+      - default  # Seerr, Radarr and the rest
+      - voidgrid-converter
+    environment:
+      TZ: Etc/UTC
+      VGC_SEERR_URL: http://seerr:5055
+      VGC_SEERR_API_KEY: CHANGEME
+      VGC_PLEX_URL: http://192.0.2.10:32400
+      VGC_PLEX_TOKEN: CHANGEME
+      VGC_RADARR_URL: http://radarr:7878
+      VGC_RADARR_API_KEY: CHANGEME
+      VGC_SONARR_URL: http://sonarr:8989
+      VGC_SONARR_API_KEY: CHANGEME
+      VGC_TAUTULLI_URL: http://tautulli:8181
+      VGC_TAUTULLI_API_KEY: CHANGEME
+      # Failed transcodes and health checks on the doctor page:
+      # VGC_TDARR_URL: http://tdarr:8265
+      # VGC_TDARR_API_KEY: CHANGEME  # only if Tdarr's authentication is on
+      # Switched-off indexers on the doctor page (both or neither):
+      # VGC_PROWLARR_URL: http://prowlarr:9696
+      # VGC_PROWLARR_API_KEY: CHANGEME
+      # Download cleanup on the doctor page. qBittorrent (all three or none):
+      # VGC_QBITTORRENT_URL: http://qbittorrent:8080
+      # VGC_QBITTORRENT_USERNAME: CHANGEME
+      # VGC_QBITTORRENT_PASSWORD: CHANGEME
+      # SABnzbd (all three or none); mount its completed folder writable at this path:
+      # VGC_SABNZBD_URL: http://sabnzbd:8080
+      # VGC_SABNZBD_API_KEY: CHANGEME
+      # VGC_SABNZBD_COMPLETE_DIR: /data/sab/complete
+      # Disc images on the doctor page. The token is any long random string
+      # (openssl rand -hex 32), the same on both containers:
+      VGC_CONVERTER_URL: http://converter:8791
+      VGC_CONVERTER_TOKEN: CHANGEME
+      # Deletion is a dry run until these are set:
+      # VGC_DISCORD_BOT_TOKEN: CHANGEME
+      # VGC_DISCORD_PUBLIC_KEY: CHANGEME
+      # VGC_DISCORD_CHANNEL: CHANGEME
+      # VGC_DELETE_LIVE: "true"
+    volumes:
+      - ./data:/data  # must be writable by uid 1000
+      - /srv/media:/srv/media  # same path Radarr, Sonarr and Plex use, for the doctor's disk checks
+      - /srv/torrents:/srv/torrents:ro  # each downloader's folder, read-only, so its size is reported
+
+networks:
+  # Shared by the two stacks. Create it once: docker network create voidgrid-converter
+  voidgrid-converter:
+    external: true
